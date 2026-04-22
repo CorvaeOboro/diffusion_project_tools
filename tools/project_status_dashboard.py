@@ -4,6 +4,9 @@ Project Status Dashboard Tool
 A GUI tool for managing project items and their property stored in .md files.
 Each project item is represented by a .md file with front matter using double colon syntax.
 
+VERSION::20260623
+STATUS::active
+
 Features:
     - Spreadsheet-like dashboard for viewing and editing project items
     - Mass editing of property with multi-select support
@@ -38,9 +41,7 @@ property Format in .md files:
 import os
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-import re
 from datetime import datetime
-import json
 
 class ProjectStatusDashboard(tk.Tk):
     def __init__(self):
@@ -256,7 +257,6 @@ class ProjectStatusDashboard(tk.Tk):
         # Multi-cell batch editing variables
         self.selected_cells = set()  # Set of (item_id, column_index) tuples
         self.batch_edit_column = None  # Current column for batch editing
-        self.batch_edit_mode = False
         self.cell_colors = {}  # Store original cell colors for restoration
         
     def browse_folder(self):
@@ -339,13 +339,13 @@ class ProjectStatusDashboard(tk.Tk):
         """Create a default .md file with basic property"""
         current_time = datetime.now().strftime("%Y%m%d%H%M%S")
         
-        default_content_start = f"""---"""
-        default_content_status = f"""STATUS::new"""
-        default_content_priority = f"""PRIORITY::3"""
-        default_content_datemod = f"""DATEMODIFIED::{current_time}"""
-        default_content_end = f"""---"""
-        default_content_title = f"""# {item_name}"""
-        default_content_body = f""""""
+        default_content_start = "---"
+        default_content_status = "STATUS::new"
+        default_content_priority = "PRIORITY::3"
+        default_content_datemod = f"DATEMODIFIED::{current_time}"
+        default_content_end = "---"
+        default_content_title = f"# {item_name}"
+        default_content_body = ""
         
         # Combine all content parts with newlines
         default_content = "\n".join([
@@ -395,7 +395,7 @@ class ProjectStatusDashboard(tk.Tk):
                 content = f.read()
                 
             # Extract all property with double colon syntax from anywhere in the file
-            property = {}
+            props = {}
             lines = content.split('\n')
             
             # Scan all lines for double colon property
@@ -409,8 +409,8 @@ class ProjectStatusDashboard(tk.Tk):
                         key = parts[0].strip()
                         value = parts[1].strip()
                         # Only accept keys that look like property (uppercase, no spaces)
-                        if key.isupper() and ' ' not in key and key.isalnum() or '_' in key:
-                            property[key] = value
+                        if key.isupper() and ' ' not in key and (key.isalnum() or '_' in key):
+                            props[key] = value
             
             # For main content, we'll keep everything as-is since property can be anywhere
             # We'll just remove the property lines when displaying "clean" content if needed
@@ -431,7 +431,7 @@ class ProjectStatusDashboard(tk.Tk):
             return {
                 'name': item_name,
                 'file_path': file_path,
-                'property': property,
+                'property': props,
                 'content': main_content,
                 'full_content': content
             }
@@ -455,7 +455,7 @@ class ProjectStatusDashboard(tk.Tk):
                 value = item_data['property'].get(field, "")
                 values.append(value)
                 
-            item_id = self.tree.insert("", tk.END, values=values)
+            self.tree.insert("", tk.END, values=values)
             
     def sort_by_column(self, column_name):
         """Sort the treeview by the specified column"""
@@ -640,26 +640,6 @@ class ProjectStatusDashboard(tk.Tk):
         """Select a single cell for batch editing"""
         self.selected_cells.add((item_id, col_index))
         self.batch_edit_column = col_index
-        self.update_cell_visual_feedback()
-        self.update_status_for_selection()
-        
-    def toggle_cell_selection(self, item_id, col_index):
-        """Toggle selection of a cell for batch editing"""
-        cell_key = (item_id, col_index)
-        
-        if cell_key in self.selected_cells:
-            self.selected_cells.remove(cell_key)
-        else:
-            # Only allow selection within the same column for batch editing
-            if self.batch_edit_column is None or self.batch_edit_column == col_index:
-                self.selected_cells.add(cell_key)
-                self.batch_edit_column = col_index
-            else:
-                # Different column - clear selection and start new
-                self.clear_cell_selection()
-                self.selected_cells.add(cell_key)
-                self.batch_edit_column = col_index
-                
         self.update_cell_visual_feedback()
         self.update_status_for_selection()
         
@@ -855,7 +835,6 @@ class ProjectStatusDashboard(tk.Tk):
             
         self.selected_cells.clear()
         self.batch_edit_column = None
-        self.batch_edit_mode = False
         self.update_status_for_selection()
         
     def update_cell_visual_feedback(self):
@@ -925,57 +904,6 @@ class ProjectStatusDashboard(tk.Tk):
             else:
                 self.status_var.set(f"Selected {cell_count} cells in {field_name} column ({item_count} items) - Press Enter to batch edit")
             
-    def start_batch_edit_mode(self):
-        """Start batch editing mode with a popup input dialog"""
-        if not self.selected_cells or self.batch_edit_column is None:
-            return
-            
-        field_name = self.property_fields[self.batch_edit_column - 2]
-        count = len(self.selected_cells)
-        
-        # Create batch edit dialog
-        dialog = tk.Toplevel(self)
-        dialog.title(f"Batch Edit {field_name}")
-        dialog.geometry("400x200")
-        dialog.configure(bg="black")
-        dialog.transient(self)
-        dialog.grab_set()
-        
-        # Center the dialog
-        dialog.geometry("+%d+%d" % (self.winfo_rootx() + 50, self.winfo_rooty() + 50))
-        
-        # Dialog content
-        ttk.Label(dialog, text=f"Set {field_name} for {count} selected items:", 
-                 background="black", foreground="white").pack(pady=10)
-        
-        # Entry field
-        entry_var = tk.StringVar()
-        entry = tk.Entry(dialog, textvariable=entry_var, bg="#404040", fg="white", 
-                        insertbackground="white", selectbackground="#606060", font=('Arial', 12))
-        entry.pack(pady=10, padx=20, fill=tk.X)
-        entry.focus()
-        
-        # Buttons
-        button_frame = tk.Frame(dialog, bg="black")
-        button_frame.pack(pady=10)
-        
-        def apply_batch_edit():
-            value = entry_var.get()
-            self.apply_batch_edit_value(value)
-            dialog.destroy()
-            
-        def cancel_batch_edit():
-            dialog.destroy()
-            
-        tk.Button(button_frame, text="Apply", command=apply_batch_edit, 
-                 bg="#4a6741", fg="white", padx=20).pack(side=tk.LEFT, padx=5)
-        tk.Button(button_frame, text="Cancel", command=cancel_batch_edit, 
-                 bg="#3c3c3c", fg="white", padx=20).pack(side=tk.LEFT, padx=5)
-        
-        # Bind Enter key
-        entry.bind("<Return>", lambda e: apply_batch_edit())
-        dialog.bind("<Escape>", lambda e: cancel_batch_edit())
-        
     def start_batch_edit_with_char(self, char):
         """Start batch editing and pre-fill with the typed character"""
         if not self.selected_cells or self.batch_edit_column is None:
@@ -1331,13 +1259,6 @@ class ProjectStatusDashboard(tk.Tk):
         # Update status
         self.status_var.set(f"Selected item: {item_name}")
         
-    def select_cell(self, item_id, col_index):
-        """Select a single cell for batch editing"""
-        self.selected_cells.add((item_id, col_index))
-        self.batch_edit_column = col_index
-        self.update_cell_visual_feedback()
-        self.update_status_for_selection()
-        
     def on_property_change(self, field):
         """Handle property field changes"""
         if not self.current_item:
@@ -1417,7 +1338,7 @@ class ProjectStatusDashboard(tk.Tk):
                 
             # Update DATEMODIFIED
             current_time = datetime.now().strftime("%Y%m%d%H%M%S")
-            self.current_item['properties']['DATEMODIFIED'] = current_time
+            self.current_item['property']['DATEMODIFIED'] = current_time
             
             if 'DATEMODIFIED' in self.property_vars:
                 self.property_vars['DATEMODIFIED'].set(current_time)
@@ -1497,7 +1418,6 @@ class ProjectStatusDashboard(tk.Tk):
         removed_names = []
         
         try:
-            import os
             for item in items_to_remove:
                 try:
                     # Delete the .md file

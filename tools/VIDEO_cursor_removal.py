@@ -19,7 +19,7 @@ decrease confidence of detection when near marked good frames , more likely a fl
 add a re view toggle to each pass , so for example we can flag poorly inpainted frames that need to be replaced , 
 for each scene that has static background , we could predict the highest unchanged pixel across frames ,
 
-STATUS:: work in progress , currently very slow requires many guidance images and corrections , also replacement is bad in motion
+STATUS::wip
 VERSION::20251002
 """
 
@@ -30,7 +30,7 @@ import time
 import glob
 import numpy as np
 from dataclasses import dataclass
-from typing import List, Tuple, Optional, Dict
+from typing import Any, List, Tuple, Optional, Dict
 import tkinter as tk
 from tkinter import ttk, filedialog
 from PIL import Image, ImageTk
@@ -40,7 +40,6 @@ import json
 UI_BG = "#0b0b0b"
 PANEL_BG = "#1a1a1a"
 TEXT_FG = "#dcdcdc"
-SUBTEXT_FG = "#bdbdbd"
 ENTRY_BG = "#0f0f0f"
 ENTRY_FG = "#dcdcdc"
 HEADER_BLUE = "#1890ff"
@@ -48,53 +47,6 @@ HEADER_GREEN = "#52c41a"
 HEADER_PURPLE = "#9254de"
 HEADER_FONT = ("Segoe UI", 14, "bold")
 
-
-class OutputMultiplexer:
-    """
-    Multiplex writes to multiple output streams, e.g., a Tkinter Text widget and a file/console.
-
-    Example:
-        log_capture = io.StringIO()
-        sys.stdout = OutputMultiplexer(TextRedirector(text_widget), log_capture)
-        print("Hello")  # Goes to both
-    """
-
-    def __init__(self, *streams):
-        if not streams:
-            raise ValueError("OutputMultiplexer requires at least one stream")
-        for s in streams:
-            if not hasattr(s, "write") or not hasattr(s, "flush"):
-                raise TypeError("All streams must have write() and flush() methods")
-        self.streams = streams
-
-    def write(self, data):
-        s = str(data)
-        for stream in self.streams:
-            try:
-                stream.write(s)
-            except Exception as e:
-                # Do not raise; keep other streams functional
-                sys.__stderr__.write(f"[OutputMultiplexer] Warning: {e}\n")
-
-    def flush(self):
-        for stream in self.streams:
-            try:
-                stream.flush()
-            except Exception as e:
-                sys.__stderr__.write(f"[OutputMultiplexer] Flush warning: {e}\n")
-
-class TextRedirector:
-    """ wrapper to send prints to a Tkinter Text widget."""
-
-    def __init__(self, text_widget: tk.Text):
-        self.text_widget = text_widget
-
-    def write(self, s: str):
-        self.text_widget.insert(tk.END, s)
-        self.text_widget.see(tk.END)
-
-    def flush(self):
-        pass
 
 # ===================== Data classes & states =====================
 @dataclass
@@ -122,15 +74,6 @@ def draw_bbox(image_bgr: np.ndarray, bbox: Tuple[int, int, int, int], color=(0, 
     cv2.rectangle(image_bgr, (x, y), (x + w, y + h), color, 2)
     if label:
         cv2.putText(image_bgr, label, (x, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
-
-def to_tk_image(frame_bgr: np.ndarray, max_w: int, max_h: int) -> ImageTk.PhotoImage:
-    h, w = frame_bgr.shape[:2]
-    scale = min(max_w / max(w, 1), max_h / max(h, 1))
-    scale = max(scale, 1e-6)
-    new_w, new_h = int(w * scale), int(h * scale)
-    resized = cv2.resize(frame_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
-    rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
-    return ImageTk.PhotoImage(Image.fromarray(rgb))
 
 def create_mask_from_bbox(shape: Tuple[int, int], bbox: Tuple[int, int, int, int], dilation: int = 3) -> np.ndarray:
     h, w = shape
@@ -224,7 +167,7 @@ class GpuTemplateMatcher:
     def __init__(self, templates: Dict[str, np.ndarray], scales: List[float]):
         self.scales = scales
         self.device_ok = hasattr(cv2, 'cuda') and cv2.cuda.getCudaEnabledDeviceCount() > 0
-        self.gpu_templates: List[Tuple[str, float, any, Tuple[int,int]]] = []  # (name, scale, GpuMat, (tw,th))
+        self.gpu_templates: List[Tuple[str, float, Any, Tuple[int,int]]] = []  # (name, scale, GpuMat, (tw,th))
         if self.device_ok:
             self._upload_templates(templates)
 
@@ -260,7 +203,7 @@ class GpuTemplateMatcher:
             min_val, max_val, min_loc, max_loc = cv2.minMaxLoc(res_host)
             if max_val >= threshold and max_val > best_val:
                 x, y = max_loc
-                det = DetectionResult(name=name, scale=s, score=float(max_val), bbox=(x, y, tw, th), frame_index=-1)
+                det = DetectionResult(frame_index=-1, bbox=(x, y, tw, th), score=float(max_val), template_name=f"{name}@{s:.2f}")
                 best = det
                 best_val = max_val
         return best
@@ -344,7 +287,7 @@ class VideoCursorRemovalApp:
         self.frame_entry_var = tk.StringVar(value="1")
         # Saved data usage
         self.use_saved_data = tk.BooleanVar(value=True)
-        self.detections_cache: Dict[int, Dict[str, any]] = {}
+        self.detections_cache: Dict[int, Dict[str, Any]] = {}
         # Auto-save preview results
         self.auto_save_preview = tk.BooleanVar(value=True)
         # Debug logging toggle
@@ -354,7 +297,7 @@ class VideoCursorRemovalApp:
         # Last preview bbox for interactions
         self.last_preview_bbox: Optional[Tuple[int,int,int,int]] = None
         # Cache of bad detections loaded from bad_detections.jsonl: frame -> list of dicts
-        self.bad_detections: Dict[int, List[Dict[str, any]]] = {}
+        self.bad_detections: Dict[int, List[Dict[str, Any]]] = {}
         # View toggles for cached artifacts
         self.view_cached_mask = tk.BooleanVar(value=False)
         self.view_cached_inpaint = tk.BooleanVar(value=False)
@@ -480,14 +423,19 @@ class VideoCursorRemovalApp:
         inpaint_inner = add_section("INPAINT", HEADER_PURPLE, 1, 2)
         final_inner = add_section("FINAL", HEADER_PURPLE, 1, 3)
 
+        # Grid placement helper — returns a place() closure for a given parent frame
+        def _grid_placer(parent, maxc=4, pady=2):
+            state = [0, 0]  # [row, col]
+            def place(w, colspan=1):
+                w.grid(row=state[0], column=state[1], padx=6, pady=pady, sticky="w", columnspan=colspan)
+                state[1] += colspan
+                if state[1] >= maxc:
+                    state[0] += 1; state[1] = 0
+            return place
+
         # VIEW
-        vr = view_inner; r,c,maxc = 0,0,4
-        def vplace(w, colspan=1):
-            nonlocal r,c
-            w.grid(row=r, column=c, padx=6, pady=2, sticky="w", columnspan=colspan)
-            c += colspan
-            if c >= maxc:
-                r += 1; c = 0
+        vplace = _grid_placer(view_inner)
+        vr = view_inner
         vplace(ttk.Label(vr, text="Display Scale (0.25..2.0)", style="Dark.TLabel"))
         scale_entry = tk.Entry(vr, textvariable=self.display_user_scale, bg=ENTRY_BG, fg=ENTRY_FG, insertbackground=ENTRY_FG)
         scale_entry.bind('<Return>', lambda e: self._read_and_show())
@@ -500,13 +448,8 @@ class VideoCursorRemovalApp:
         vplace(ttk.Button(vr, text="Load Mask Video", command=self.load_mask_overlay_video, style="Blue.TButton"))
 
         # SETTINGS (General)
-        sr = settings_inner; r,c,maxc = 0,0,4
-        def splace(w, colspan=1):
-            nonlocal r,c
-            w.grid(row=r, column=c, padx=6, pady=2, sticky="w", columnspan=colspan)
-            c += colspan
-            if c >= maxc:
-                r += 1; c = 0
+        splace = _grid_placer(settings_inner)
+        sr = settings_inner
         splace(ttk.Checkbutton(sr, text="Use GPU", variable=self.use_gpu, command=self._toggle_gpu, style="Dark.TCheckbutton"))
         splace(ttk.Checkbutton(sr, text="Use Parallel", variable=self.use_parallel, style="Dark.TCheckbutton"))
         splace(ttk.Checkbutton(sr, text="Use Saved Data", variable=self.use_saved_data, style="Dark.TCheckbutton"))
@@ -517,43 +460,30 @@ class VideoCursorRemovalApp:
         splace(ttk.Checkbutton(sr, text="Debug Log", variable=self.debug_logging, style="Dark.TCheckbutton"))
 
         # DATASET
-        dr = dataset_inner; r,c,maxc = 0,0,4
-        def dsetplace(w, colspan=1):
-            nonlocal r,c
-            w.grid(row=r, column=c, padx=6, pady=2, sticky="w", columnspan=colspan)
-            c += colspan
-            if c >= maxc:
-                r += 1; c = 0
+        dsetplace = _grid_placer(dataset_inner)
+        dr = dataset_inner
         dsetplace(ttk.Label(dr, text="Dataset Folder", style="Dark.TLabel"))
         ds_path = tk.Entry(dr, textvariable=self.dataset_path_var, width=28, bg=ENTRY_BG, fg=ENTRY_FG, insertbackground=ENTRY_FG)
         dsetplace(ds_path, colspan=2)
         dsetplace(ttk.Button(dr, text="Browse", command=self.set_dataset_folder, style="Blue.TButton"))
         dsetplace(ttk.Button(dr, text="Reload Dataset", command=self.reload_dataset_from_path, style="Blue.TButton"))
         dsetplace(ttk.Button(dr, text="Open Templates", command=self.open_templates_folder, style="Blue.TButton"))
+        dsetplace(ttk.Button(dr, text="Harvest Samples", command=self.harvest_samples_from_video, style="Green.TButton"))
 
         # TRAINING
-        tr = training_inner; r,c,maxc = 0,0,4
-        def tplace(w, colspan=1):
-            nonlocal r,c
-            w.grid(row=r, column=c, padx=6, pady=2, sticky="w", columnspan=colspan)
-            c += colspan
-            if c >= maxc:
-                r += 1; c = 0
+        tplace = _grid_placer(training_inner)
+        tr = training_inner
         tplace(ttk.Label(tr, text="Active Preset", style="Dark.TLabel"))
         ap_entry = tk.Entry(tr, textvariable=self.active_preset, width=16, bg=ENTRY_BG, fg=ENTRY_FG, insertbackground=ENTRY_FG)
         tplace(ap_entry)
         tplace(ttk.Checkbutton(tr, text="Use Trueform Mask", variable=self.use_trueform_mask, style="Dark.TCheckbutton"))
         tplace(ttk.Button(tr, text="Build Trueform", command=self.build_trueform_for_active, style="Green.TButton"))
         tplace(ttk.Button(tr, text="Toggle Guidance Mode", command=self.toggle_guidance_mode, style="Green.TButton"))
+        tplace(ttk.Button(tr, text="Add Crop to Preset", command=self.add_guided_crop_to_preset, style="Green.TButton"))
 
         # DETECTION
-        de = detection_inner; r,c,maxc = 0,0,4
-        def deplace(w, colspan=1):
-            nonlocal r,c
-            w.grid(row=r, column=c, padx=6, pady=2, sticky="w", columnspan=colspan)
-            c += colspan
-            if c >= maxc:
-                r += 1; c = 0
+        deplace = _grid_placer(detection_inner)
+        de = detection_inner
         deplace(ttk.Label(de, text="Threshold", style="Dark.TLabel"))
         thr_entry = tk.Entry(de, textvariable=self.threshold, width=6, bg=ENTRY_BG, fg=ENTRY_FG, insertbackground=ENTRY_FG)
         thr_entry.bind('<Return>', lambda e: self._read_and_show())
@@ -565,13 +495,8 @@ class VideoCursorRemovalApp:
         deplace(ttk.Button(de, text="Compute Detections (JSONL)", command=self.compute_and_save_detections, style="Blue.TButton"), colspan=2)
 
         # MASK
-        mk = mask_inner; r,c,maxc = 0,0,4
-        def mplace(w, colspan=1):
-            nonlocal r,c
-            w.grid(row=r, column=c, padx=6, pady=2, sticky="w", columnspan=colspan)
-            c += colspan
-            if c >= maxc:
-                r += 1; c = 0
+        mplace = _grid_placer(mask_inner)
+        mk = mask_inner
         mplace(ttk.Label(mk, text="Dilation", style="Dark.TLabel"))
         dil_entry = tk.Entry(mk, textvariable=self.dilation, width=5, bg=ENTRY_BG, fg=ENTRY_FG, insertbackground=ENTRY_FG)
         mplace(dil_entry)
@@ -580,13 +505,8 @@ class VideoCursorRemovalApp:
         mplace(ttk.Button(mk, text="Unmark Frame Good", command=self.unmark_current_frame_good, style="Green.TButton"))
 
         # INPAINT (per-frame)
-        ip = inpaint_inner; r,c,maxc = 0,0,4
-        def iplace(w, colspan=1):
-            nonlocal r,c
-            w.grid(row=r, column=c, padx=6, pady=2, sticky="w", columnspan=colspan)
-            c += colspan
-            if c >= maxc:
-                r += 1; c = 0
+        iplace = _grid_placer(inpaint_inner)
+        ip = inpaint_inner
         iplace(ttk.Button(ip, text="Inpaint (This Frame)", command=self.inpaint_current_frame, style="Green.TButton"))
         iplace(ttk.Button(ip, text="Inpaint (Temporal)", command=self.inpaint_current_frame_temporal, style="Green.TButton"))
         iplace(ttk.Label(ip, text="Method", style="Dark.TLabel"))
@@ -604,13 +524,8 @@ class VideoCursorRemovalApp:
         iplace(ttk.Button(ip, text="Compute All Uncached Inpaint", command=self.compute_all_uncached_inpaint, style="Green.TButton"), colspan=2)
 
         # FINAL (exports)
-        fn = final_inner; r,c,maxc = 0,0,4
-        def fplace(w, colspan=1):
-            nonlocal r,c
-            w.grid(row=r, column=c, padx=6, pady=1, sticky="w", columnspan=colspan)
-            c += colspan
-            if c >= maxc:
-                r += 1; c = 0
+        fplace = _grid_placer(final_inner, pady=1)
+        fn = final_inner
         fplace(ttk.Button(fn, text="Export Mask Video", command=self.export_mask_video, style="Blue.TButton"))
         fplace(ttk.Button(fn, text="Export Inpainted Video", command=self.export_inpaint_video, style="Blue.TButton"))
 
@@ -665,13 +580,6 @@ class VideoCursorRemovalApp:
         self._load_dataset_to_templates(folder)
 
     # ---------- Playback ----------
-    def toggle_play(self):
-        if not self.reader:
-            print("[WARN] Open a video first.")
-            return
-        self.playing = not self.playing
-        print(f"[PLAY] {'Playing' if self.playing else 'Paused'}")
-
     def play(self):
         if not self.reader:
             print("[WARN] Open a video first.")
@@ -692,8 +600,7 @@ class VideoCursorRemovalApp:
     def prev_frame(self):
         if not self.reader:
             return
-        self.cur_frame_idx = (self.cur_frame_idx - 1) % self.reader.frame_count
-        self.cur_frame_idx = max(self.cur_frame_idx - 1, 0)
+        self.cur_frame_idx = max(0, self.cur_frame_idx - 1)
         self._read_and_show()
 
     def _update_loop(self):
@@ -750,8 +657,6 @@ class VideoCursorRemovalApp:
             cv2.putText(vis, "GOOD (skipped)", (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 200, 0), 2, cv2.LINE_AA)
             bbox = None
             det_score = None
-        elif False:  # deprecated bad_frames logic
-            pass
         elif pmode in ("SOURCE", "DETECTION"):
             # Live detection preview and pixel mask overlay using current dataset/trueforms
             bbox = None
@@ -801,26 +706,12 @@ class VideoCursorRemovalApp:
                     except Exception:
                         bb = None
                     if bb is not None and not self._is_bad_candidate(self.cur_frame_idx, bb):
-                        tfm = self._get_trueform_mask_for_bbox(bb)
-                        if tfm is None:
-                            mask = create_mask_from_bbox((self.reader.h, self.reader.w), bb, self.dilation.get())
-                        else:
-                            mask = np.zeros((self.reader.h, self.reader.w), dtype=np.uint8)
-                            x,y,w,h = bb
-                            tf_resized = cv2.resize(tfm, (w, h), interpolation=cv2.INTER_NEAREST)
-                            mask[y:y+h, x:x+w] = (tf_resized > 0).astype(np.uint8) * 255
+                        mask = self._build_mask_from_bbox(bb)
                 if mask is None:
                     det2 = self._detect_bbox(frame)
                     if det2 is not None and not self._is_bad_candidate(self.cur_frame_idx, det2.bbox):
                         det_used = det2
-                        tfm = self._get_trueform_mask_for_bbox(det2.bbox)
-                        if tfm is None:
-                            mask = create_mask_from_bbox((self.reader.h, self.reader.w), det2.bbox, self.dilation.get())
-                        else:
-                            mask = np.zeros((self.reader.h, self.reader.w), dtype=np.uint8)
-                            x,y,w,h = det2.bbox
-                            tf_resized = cv2.resize(tfm, (w, h), interpolation=cv2.INTER_NEAREST)
-                            mask[y:y+h, x:x+w] = (tf_resized > 0).astype(np.uint8) * 255
+                        mask = self._build_mask_from_bbox(det2.bbox)
             # Overlay only
             if mask is not None:
                 colored = vis.copy()
@@ -870,7 +761,6 @@ class VideoCursorRemovalApp:
         # Store display mapping info (no letterboxing offsets)
         self.display_scale = scale
         self.display_size = (disp_w, disp_h)
-        self.display_offset = (0, 0)
         self.canvas.configure(image=tkimg)
         self.canvas.image = tkimg
 
@@ -1310,25 +1200,11 @@ class VideoCursorRemovalApp:
                     except Exception:
                         bb = None
                     if bb is not None and not self._is_bad_candidate(fi, bb):
-                        tfm = self._get_trueform_mask_for_bbox(bb)
-                        if tfm is None:
-                            mask = create_mask_from_bbox((self.reader.h, self.reader.w), bb, self.dilation.get())
-                        else:
-                            mask = np.zeros((self.reader.h, self.reader.w), dtype=np.uint8)
-                            x,y,w,h = bb
-                            tf_resized = cv2.resize(tfm, (w, h), interpolation=cv2.INTER_NEAREST)
-                            mask[y:y+h, x:x+w] = (tf_resized > 0).astype(np.uint8) * 255
+                        mask = self._build_mask_from_bbox(bb)
             if mask is None:
                 det = self._detect_bbox(frame)
                 if det is not None and not self._is_bad_candidate(fi, det.bbox):
-                    tfm = self._get_trueform_mask_for_bbox(det.bbox)
-                    if tfm is None:
-                        mask = create_mask_from_bbox((self.reader.h, self.reader.w), det.bbox, self.dilation.get())
-                    else:
-                        mask = np.zeros((self.reader.h, self.reader.w), dtype=np.uint8)
-                        x,y,w,h = det.bbox
-                        tf_resized = cv2.resize(tfm, (w, h), interpolation=cv2.INTER_NEAREST)
-                        mask[y:y+h, x:x+w] = (tf_resized > 0).astype(np.uint8) * 255
+                    mask = self._build_mask_from_bbox(det.bbox)
         if mask is None:
             print("[INPAINT] No mask available; saving original frame.")
             try:
@@ -1490,7 +1366,8 @@ class VideoCursorRemovalApp:
         if p and not os.path.isfile(p):
             try:
                 os.makedirs(os.path.dirname(p), exist_ok=True)
-                open(p, 'a').close()
+                with open(p, 'a', encoding='utf-8'):
+                    pass
             except Exception:
                 pass
         for fi in range(total):
@@ -1547,14 +1424,7 @@ class VideoCursorRemovalApp:
                     bbox = None
             if bbox is None:
                 continue
-            tf_mask = self._get_trueform_mask_for_bbox(bbox)
-            if tf_mask is None:
-                mask = create_mask_from_bbox((self.reader.h, self.reader.w), bbox, self.dilation.get())
-            else:
-                mask = np.zeros((self.reader.h, self.reader.w), dtype=np.uint8)
-                x,y,w,h = bbox
-                tf_resized = cv2.resize(tf_mask, (w, h), interpolation=cv2.INTER_NEAREST)
-                mask[y:y+h, x:x+w] = (tf_resized > 0).astype(np.uint8) * 255
+            mask = self._build_mask_from_bbox(bbox)
             # Save mask
             if mp:
                 try:
@@ -1841,6 +1711,15 @@ class VideoCursorRemovalApp:
             return np.zeros((self.reader.h, self.reader.w), dtype=np.uint8)
         return self._make_mask_for_frame(frame_bgr)
 
+    def _make_mask_for_frame(self, frame_bgr: Optional[np.ndarray]) -> Optional[np.ndarray]:
+        """Detect cursor in frame and build a mask from the detection bbox."""
+        if frame_bgr is None or not self.reader:
+            return None
+        det = self._detect_bbox(frame_bgr)
+        if det is None:
+            return None
+        return self._build_mask_from_bbox(det.bbox)
+
     # ---------- Good frames marking ----------
     def _good_frames_path(self) -> Optional[str]:
         root = self._output_root()
@@ -2105,14 +1984,7 @@ class VideoCursorRemovalApp:
             self._ensure_output_dirs()
             self._append_detection_jsonl_ex(det, self.cur_frame_idx, source="guided")
             # Build a mask for the guided bbox (trueform preferred)
-            tf_mask = self._get_trueform_mask_for_bbox(bbox)
-            if tf_mask is None:
-                mask = create_mask_from_bbox((self.reader.h, self.reader.w), bbox, self.dilation.get())
-            else:
-                mask = np.zeros((self.reader.h, self.reader.w), dtype=np.uint8)
-                xg, yg, wg, hg = bbox
-                tf_resized = cv2.resize(tf_mask, (wg, hg), interpolation=cv2.INTER_NEAREST)
-                mask[yg:yg+hg, xg:xg+wg] = (tf_resized > 0).astype(np.uint8) * 255
+            mask = self._build_mask_from_bbox(bbox)
             mp = self._mask_path_for_frame(self.cur_frame_idx)
             if mp:
                 cv2.imwrite(mp, mask)
@@ -2147,22 +2019,6 @@ class VideoCursorRemovalApp:
             self._load_dataset_to_templates(self.dataset_dir)
             return os.path.basename(p)
         return None
-
-    def save_guided_crop(self):
-        if not hasattr(self, 'last_guided_bbox') or self.cur_frame is None:
-            print("[GUIDE] No guided bbox yet. Use Guide Cursor and click on the video.")
-            return
-        x0, y0, w, h = self.last_guided_bbox
-        crop = self.cur_frame[y0:y0+h, x0:x0+w]
-        self._save_crop_to_dataset(crop)
-
-    def add_guided_crop_to_templates(self):
-        if not hasattr(self, 'last_guided_bbox') or self.cur_frame is None:
-            print("[GUIDE] No guided bbox yet. Use Guide Cursor and click on the video.")
-            return
-        x0, y0, w, h = self.last_guided_bbox
-        crop = self.cur_frame[y0:y0+h, x0:x0+w]
-        self._add_crop_to_templates(crop)
 
     # ---------- Preset / Trueform ----------
     def _ensure_preset(self, name: str):
@@ -2263,6 +2119,17 @@ class VideoCursorRemovalApp:
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=1)
         return median_img, mask
 
+    def _build_mask_from_bbox(self, bbox: Tuple[int,int,int,int]) -> np.ndarray:
+        """Build a full-frame mask from a bbox, using trueform mask if available, else dilated bbox."""
+        tf_mask = self._get_trueform_mask_for_bbox(bbox)
+        if tf_mask is None:
+            return create_mask_from_bbox((self.reader.h, self.reader.w), bbox, self.dilation.get())
+        mask = np.zeros((self.reader.h, self.reader.w), dtype=np.uint8)
+        x, y, w, h = bbox
+        tf_resized = cv2.resize(tf_mask, (w, h), interpolation=cv2.INTER_NEAREST)
+        mask[y:y+h, x:x+w] = (tf_resized > 0).astype(np.uint8) * 255
+        return mask
+
     def _get_trueform_mask_for_bbox(self, bbox: Tuple[int,int,int,int]) -> Optional[np.ndarray]:
         if not self.use_trueform_mask.get():
             return None
@@ -2288,12 +2155,12 @@ class VideoCursorRemovalApp:
         eigvals, eigvecs = np.linalg.eig(cov)
         v = eigvecs[:, np.argmax(eigvals)]
         angle = np.degrees(np.arctan2(v[1], v[0])) % 180.0
-        # Map angle to bins
-        if 315 <= angle or angle < 45:
+        # Map angle to bins (range is [0, 180))
+        if angle < 22.5 or angle >= 157.5:
             return 'right'
-        elif 45 <= angle < 135:
+        elif 22.5 <= angle < 67.5:
             return 'down'
-        elif 135 <= angle < 225:
+        elif 67.5 <= angle < 112.5:
             return 'left'
         else:
             return 'up'
@@ -2313,7 +2180,7 @@ class VideoCursorRemovalApp:
             warp_matrix = np.eye(2, 3, dtype=np.float32)
             try:
                 criteria = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 150, 1e-6)
-                cc, warp_matrix = cv2.findTransformECC(ref_f, img_f, warp_matrix, warp_mode, criteria)
+                _, warp_matrix = cv2.findTransformECC(ref_f, img_f, warp_matrix, warp_mode, criteria)
                 if not np.isfinite(warp_matrix).all():
                     raise ValueError("warp_matrix not finite")
                 aligned = cv2.warpAffine(img, warp_matrix, (ref.shape[1], ref.shape[0]), flags=cv2.INTER_LINEAR + cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REFLECT)

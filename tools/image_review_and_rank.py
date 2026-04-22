@@ -1,9 +1,16 @@
-#// IMAGE REVIEW AND RANK 
-#// browse a folder of images with left right , move images into ranked folders using 1,2,3 , T for tiling view
+"""
+IMAGE REVIEW AND RANK
+Browse a folder of images with left/right arrows, move images into ranked
+subfolders (01, 02, 03) using number keys. T key toggles a 3x3 tiled
+texture-seamlessness preview.
+
+VERSION::20260324
+STATUS::working
+"""
 #//===========================================================================================
 import os
-from PyQt5.QtWidgets import QApplication, QMainWindow, QLabel, QFileDialog, QHBoxLayout, QWidget, QVBoxLayout, QPushButton, QHBoxLayout
-from PyQt5.QtGui import QPixmap, QKeyEvent ,QPainter
+from PyQt5.QtWidgets import QApplication, QMainWindow, QLabel, QFileDialog, QHBoxLayout, QWidget
+from PyQt5.QtGui import QPixmap, QKeyEvent, QPainter
 from PyQt5.QtCore import Qt
 import qdarkstyle
 
@@ -11,18 +18,16 @@ import qdarkstyle
 class MainWindow(QMainWindow):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.init_ui()
         self.tiling_mode = False
+        self.image_index = 0
+        self.folder_path = ''
+        self.images = []
+        self.init_ui()
 
     def init_ui(self):
         self.setWindowTitle("Image Review and Rank --- LEFT RIGHT --- RANK 1 2 3 --- T = TILED MODE")
         self.setGeometry(100, 100, 800, 600)
         self.setStyleSheet("background-color: black;")
-        self.central_widget = QLabel(self)
-        self.setCentralWidget(self.central_widget)
-        self.image_index = 0
-        self.folder_path = ''
-        self.images = []
         # TILED TEXTURE MODE
         self.central_widget = QWidget(self)
         self.setCentralWidget(self.central_widget)
@@ -71,7 +76,7 @@ class MainWindow(QMainWindow):
 
     def load_images(self, folder_path):
         self.folder_path = folder_path
-        self.images = [file for file in os.listdir(folder_path) if file.lower().endswith(('.jpg', '.jpeg', '.png'))]
+        self.images = [file for file in os.listdir(folder_path) if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp', '.webp'))]
         self.image_index = 0
         self.show_image()
 
@@ -82,13 +87,9 @@ class MainWindow(QMainWindow):
                 pixmap = QPixmap(image_path)
                 if self.tiling_mode:
                     self.update_tiled_view()
-                    pixmap_rescaled = pixmap.scaledToHeight(1024)  # or any other suitable size
-                    self.image_label.setPixmap(pixmap_rescaled)
-                    self.image_label.setAlignment(Qt.AlignCenter)
-                else:
-                    pixmap_rescaled = pixmap.scaledToHeight(1024)  # or any other suitable size
-                    self.image_label.setPixmap(pixmap_rescaled)
-                    self.image_label.setAlignment(Qt.AlignCenter)
+                pixmap_rescaled = pixmap.scaledToHeight(1024)
+                self.image_label.setPixmap(pixmap_rescaled)
+                self.image_label.setAlignment(Qt.AlignCenter)
             else:
                 print(f"Image not found: {image_path}")
         else:

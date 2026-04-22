@@ -4,7 +4,10 @@ makes a timelapse video from PSD by layers
 for each PSD found create a temp resized version , then for each layer save a list of the visibility , hide all the layers then make visible one at compounding the layer stack 
 opens ui if no cli args specified 
 
-EXAMPLE: python video_psd_to_timelapse_anim.py --input="D:\Input\" --export_layered --make_gif
+VERSION::20260623
+STATUS::active
+
+EXAMPLE: python video_psd_to_timelapse_anim.py --input="D:\\Input\\" --export_layered --make_gif
 latest version uses instead the .jsx in  photoshop to export layers for speed 
 previouly using psd-tools for 1000 pixel height psd of 600 layers was 1.5hour , 867 layers was 4hour , each layer iteration makes the process take longer ( starting at 3s per layer to 30s )
 using the .jsx script in photoshop is now 2-3minutes for 600 layers and scales linearly
@@ -14,41 +17,27 @@ add more input text fields on the ui to control the delays and speed . the end f
 currently the resolution is fixed to 1000 pixels , when it should only reduce down to 1000 pixels if it is over , for images that are smaller no resizing should occur .
 """
 #//==============================================================================
-import os # filepaths  # filepaths
-import argparse # process args for running from CLI   # process args for running from CLI
-from pathlib import Path # file path , filename stems   # file path , filename stems
-from PIL import Image # save images   # save images
-import glob # get all files of types with glob wildcards  # get all files of types with glob wildcards
-import shutil
-import tqdm # progress bar   # progress bar
-from psd_tools import PSDImage # used to save out from psd , unfortunately cant do resizing so we are opening a photoshop instance via app   # used to save out from psd , unfortunately cant do resizing so we are opening a photoshop instance via app
-from moviepy.video.io.ImageSequenceClip import ImageSequenceClip # removed numpy dependecy  # removed numpy dependecy
-from win32com.client import Dispatch, GetActiveObject, constants # used for phtoshop instance via app for resizing   # used for phtoshop instance via app for resizing
-import time # sleeping between saving temps  # sleeping between saving temps
-import gc
-import psutil
-import tkinter as tk
-from tkinter import filedialog, Label, Entry, Button, StringVar
+import os
 import sys
 import io
-import numpy as np
-from PIL import Image
-from PIL import Image  # Ensure Image is always imported  # Ensure Image is always imported
-import time
-from pathlib import Path
-import os
-import pythoncom
+import argparse
 import glob
-from win32com.client import Dispatch
-from photoshop import Session
-from photoshop.api import constants
-from photoshop.api.enumerations import ResampleMethod
+import time
 import traceback
+from pathlib import Path
+
+import numpy as np
+import psutil
+from PIL import Image
+from psd_tools import PSDImage
+from moviepy.video.io.ImageSequenceClip import ImageSequenceClip
+import pythoncom
 import win32com.client
-import win32com
-from win32com.client import GetActiveObject
-#import numpy as np # math
-# from moviepy.editor import ImageSequenceClip # make webm
+from win32com.client import Dispatch, GetActiveObject
+from photoshop import Session
+
+import tkinter as tk
+from tkinter import filedialog
 
 #//==============================================================================
 FIRST_FRAME_HOLD_TIME = 9
@@ -56,8 +45,6 @@ LAST_FRAME_HOLD_TIME = 35
 GIF_SPEED = 130
 WEBM_FRAME_RATE = 5 # average layer totals around 300-600 , 450/ 10 = 45 seconds , targeting 20 second timeplapse 
 # framerate of 6 = 865 layers in 30 seconds
-SIMILARITY_THRESHOLD = 1 # how different each layer needs to be , skipping empty or low impact layers 
-EXCLUSION_FOLDERS = ["00_backup","backup"]
 PHOTOSHOP_EXPORT_JSX = "video_psd_to_timelapse_export.jsx"
 #//==============================================================================
 
@@ -71,11 +58,6 @@ class TkinterConsole(io.StringIO):
         super().write(s)
     def flush(self):
         pass
-
-def print_memory_usage():
-    process = psutil.Process(os.getpid())
-    mem_info = process.memory_info()
-    print(f"Memory Usage: {mem_info.rss / 1024 ** 2:.2f} MB")
 
 def parse_args():
     parser = argparse.ArgumentParser()
@@ -117,110 +99,12 @@ def extract_visible_layers(layer, layer_list):
         else:
             layer_list.append(layer)
 
-def psd_to_layered_images(input_psd_path, log_callback=print):
-    """
-    Enhanced: Recursively traverse all groups/subgroups, collecting visible pixel layers at any depth.
-    Handles grouped layers and subgroups robustly.
-    Adds detailed logging for debugging.
-    """
-    if log_callback is None:
-        log_callback = print
-    input_psd_path = Path(input_psd_path)
-    log_callback(f"[psd_to_layered_images] Opening PSD: {input_psd_path}")
-    psd = PSDImage.open(input_psd_path)
-    log_callback(f"[psd_to_layered_images][DEBUG] PSD type: {type(psd)}")
-    log_callback(f"[psd_to_layered_images][DEBUG] PSD dir: {dir(psd)}")
-    log_callback(f"[psd_to_layered_images][DEBUG] PSD has {len(psd)} top-level layers.")
-
-    all_layers = []
-    def collect_layers(layer, parents_visible=True, parent_names=None, depth=0):
-        if parent_names is None:
-            parent_names = []
-        name = getattr(layer, 'name', 'unnamed')
-        visible = getattr(layer, 'visible', False)
-        combined_visible = parents_visible and visible
-        layer_type = type(layer).__name__
-        # Robust pixel layer check
-        has_pixels = False
-        try:
-            if hasattr(layer, 'has_pixels') and callable(layer.has_pixels):
-                has_pixels = layer.has_pixels()
-            # Also check kind == 'pixel' or composite() returns an image
-            if not has_pixels and hasattr(layer, 'kind') and getattr(layer, 'kind', None) == 'pixel':
-                has_pixels = True
-            if not has_pixels:
-                # Try composite()
-                try:
-                    img = layer.composite()
-                    if img is not None and img.getbbox() is not None:
-                        has_pixels = True
-                except Exception:
-                    pass
-        except Exception:
-            pass
-        log_callback(f"[psd_to_layered_images] {'  '*depth}Layer: {'/'.join(parent_names + [name])} | Type: {layer_type} | Visible: {combined_visible} | Has Pixels: {has_pixels} | Keys: {list(layer.__dict__.keys()) if hasattr(layer, '__dict__') else 'N/A'}")
-        if hasattr(layer, 'layers') and len(layer.layers) > 0:
-            log_callback(f"[psd_to_layered_images] {'  '*depth}Group/Folder: {name} contains {len(layer.layers)} sublayers")
-            for sub in layer.layers:
-                collect_layers(sub, combined_visible, parent_names + [name], depth=depth+1)
-        else:
-            all_layers.append((layer, combined_visible, parent_names + [name], layer_type, has_pixels))
-    # Instead of starting traversal at the root PSDImage, traverse its direct children (actual top-level layers)
-    for layer in psd._layers:
-        collect_layers(layer)
-    log_callback(f"[psd_to_layered_images][DEBUG] All layers collected: {len(all_layers)}")
-    for lyr, combined_visible, parent_names, layer_type, has_pixels in all_layers:
-        log_callback(f"[psd_to_layered_images][SUMMARY] {'/'.join(parent_names)} | Type: {layer_type} | Visible: {combined_visible} | Has Pixels: {has_pixels}")
-    # Only consider visible, pixel layers at any depth
-    pixel_layers = []
-    for lyr, combined_visible, parent_names, layer_type, has_pixels in all_layers:
-        if combined_visible and has_pixels:
-            pixel_layers.append((lyr, parent_names, layer_type))
-    out_dir = input_psd_path.parent
-    total = len(pixel_layers)
-    size = psd.size
-    mode = 'RGBA'
-    log_callback(f"[psd_to_layered_images] Total exportable layers: {total}")
-    if total == 0:
-        log_callback("[psd_to_layered_images] No visible pixel layers found. Nothing to export.")
-        return
-
-    for i in range(total):
-        composite = Image.new(mode, size, (0, 0, 0, 0))
-        log_callback(f"[psd_to_layered_images] Compositing frame {i}: layers {i} to {total-1}")
-        for lyr, parent_names, layer_type in pixel_layers[i:]:
-            try:
-                img = lyr.composite()
-                if img is not None and img.getbbox() is not None:
-                    offset = getattr(lyr, 'offset', (0, 0))
-                    composite.alpha_composite(img, dest=offset)
-                    log_callback(f"  + Added layer: {'/'.join(parent_names)} [{layer_type}] at offset {offset}")
-                else:
-                    log_callback(f"  - Skipped blank or non-composite layer: {'/'.join(parent_names)} [{layer_type}]")
-            except Exception as e:
-                log_callback(f"  ! Error compositing layer {'/'.join(parent_names)} [{layer_type}]: {e}")
-        out_path = out_dir / f'psdtemp_{i:05}.png'
-        composite.save(out_path)
-        log_callback(f"[psd_to_layered_images] Saved frame: {out_path}")
-
 def images_are_similar(img1_data, img2_data, threshold=1):
-    # Ensure both images have the same size
     if img1_data.size != img2_data.size:
         return False
-
-    # Calculate mean squared error (MSE) manually
-    width, height = img1_data.size
-    pixels1 = img1_data.load()
-    pixels2 = img2_data.load()
-
-    total_diff = 0
-    for x in range(width):
-        for y in range(height):
-            r1, g1, b1 = pixels1[x, y][:3]
-            r2, g2, b2 = pixels2[x, y][:3]
-            total_diff += (r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2
-
-    mse = total_diff / (width * height * 3)
+    arr1 = np.asarray(img1_data.convert("RGB"), dtype=np.int32)
+    arr2 = np.asarray(img2_data.convert("RGB"), dtype=np.int32)
+    mse = float(np.mean((arr1 - arr2) ** 2))
     return mse < threshold
 
 def unique_images_only(images, threshold=1):
@@ -426,7 +310,7 @@ def make_animation(
         for img in images:
             os.remove(img)
 
-def should_process_psd_file(psd_file_path, webm_file_path, input_arg_make_webm):
+def should_process_psd_file(psd_file_path, webm_file_path):
     # Skip files within "backup" folders
     if "backup" in psd_file_path.parts:
         return False
@@ -442,22 +326,6 @@ def should_process_psd_file(psd_file_path, webm_file_path, input_arg_make_webm):
         date_modified_webm = 0  # If file does not exist, force processing
     # Only process if PSD file is newer than the existing WEBM/GIF
     return date_modified_psd > date_modified_webm
-
-def check_photoshop_available(verbose=False, log_callback=None):
-    try:
-        if verbose and log_callback:
-            log_callback("Attempting to Dispatch('Photoshop.Application')...")
-        app = Dispatch('Photoshop.Application')
-        if verbose and log_callback:
-            log_callback(f"Photoshop.Application COM object acquired: version={getattr(app, 'Version', 'unknown')}, exe={getattr(app, 'Path', 'unknown')}")
-        return True
-    except Exception as e:
-        msg = f"Photoshop COM automation not available: {e}\n"
-        msg += traceback.format_exc()
-        if verbose and log_callback:
-            log_callback(msg)
-        print(msg)
-        return False
 
 def _iter_photoshop_processes():
     try:
@@ -791,7 +659,7 @@ def process_psd_files(input_maximum_dimension, input_make_webm, input_make_gif, 
                 log_callback(f"Args: max_dim={input_maximum_dimension}, webm={input_make_webm}, gif={input_make_gif}, loop={input_loop_backward}, layered={input_export_layered}")
             file_type = "webm" if input_make_webm else "gif"
             output_path = psd_file_path.parent / f"{psd_file_path.stem}_timelapse.{file_type}"
-            if should_process_psd_file(psd_file_path, output_path, input_make_webm):
+            if should_process_psd_file(psd_file_path, output_path):
                 print(f"Processing PSD file: {psd_file_path}")
                 resized_psd_path = resize_psd_via_photoshop(str(psd_file_path), input_maximum_dimension, log_callback=log_callback)
                 if not resized_psd_path or not os.path.exists(resized_psd_path):
@@ -1078,12 +946,6 @@ def run_gui():
         log_text.see("end")
         log_text.config(state="disabled")
 
-    def gui_progress_callback(current, total):
-        percent = (current / total) * 100 if total else 0
-        progress_var.set(percent)
-    def gui_log_callback(msg):
-        append_log(msg)
-
     def start():
         folder = path_var.get()
         if not folder or not os.path.exists(folder):
@@ -1214,11 +1076,6 @@ def run_gui():
             child.configure(state="normal")
     tk.Button(root, text="Start", command=start, bg=btn_bg, fg=btn_fg).grid(row=10, column=1, pady=10)
     root.mainloop()
-
-def get_dynamic_tqdm_width():
-    # Function to get dynamic width for the tqdm progress bar
-    terminal_width = shutil.get_terminal_size().columns
-    return max(30, terminal_width - 20)  # Ensure a minimum width of 30 and adjust to fit terminal
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:

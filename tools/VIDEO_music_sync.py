@@ -35,6 +35,7 @@ import scipy.signal as _spsig
 import pygame
 import threading
 import time
+import datetime
 
 # ======================== Compatibility Shims ========================
 
@@ -69,6 +70,31 @@ except AttributeError:
 
 # PyQt5 import 
 from PyQt5 import QtCore, QtGui, QtWidgets
+
+# ========================= Data classes =========================
+
+@dataclass
+class SyncPoint:
+    """Individual sync point from cross-correlation analysis."""
+    segment_start_s: float
+    offset_s: float
+    correlation: float
+    confidence: str  # 'high', 'medium', 'low'
+
+@dataclass
+class SyncResult:
+    video_path: str
+    audio_path: str
+    output_path: str
+    video_duration_s: float
+    target_audio_duration_s: float
+    final_offset_s: float
+    sync_points: list  # List of dicts with offset/score keys
+    offset_method: str  # 'median', 'weighted_average', 'single_peak'
+    sync_quality: str  # 'excellent', 'ok', 'fair', 'poor'
+    notes: str = ""
+
+# ========================= GUI Widgets =========================
 
 class WaveformWidget(QtWidgets.QWidget):
     """Custom widget for rendering waveforms with color-coded similarity."""
@@ -217,7 +243,6 @@ class DropLineEdit(QtWidgets.QLineEdit):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self._exts = tuple(e.lower() for e in (exts or ()))
-        self._name = name
         self.setPlaceholderText(f'Drop {name} here or click Browse…')
 
     def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
@@ -250,7 +275,7 @@ class EmittingStream(QtCore.QObject):
         pass
 
 class SyncWorker(QtCore.QThread):
-    finished_ok = QtCore.pyqtSignal(object)
+    finished_ok = QtCore.pyqtSignal(SyncResult)
     failed = QtCore.pyqtSignal(str)
     log_text = QtCore.pyqtSignal(str)
 
@@ -844,13 +869,13 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         self.worker.finished.connect(self.on_any_finished)
         self.worker.start()
 
-    def on_finished_ok(self, result: object):
+    def on_finished_ok(self, result: SyncResult):
         self._append_log('\n[GUI] Search complete.\n')
         self.lbl_status.setText('Done - Review results')
         self.lbl_status.setStyleSheet('color: #08c;')
         
         # Populate results if available
-        if hasattr(result, 'sync_points') and result.sync_points:
+        if result.sync_points:
             self.populate_sync_results(result.sync_points, result.final_offset_s)
             # Set the recommended offset in the manual offset field
             self.spin_manual_offset.setValue(result.final_offset_s)
@@ -891,7 +916,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
                 btn_text = f"★ {btn_text} (SELECTED)"
             
             btn = QtWidgets.QPushButton(btn_text)
-            btn.clicked.connect(lambda checked, o=offset: self.apply_candidate_offset(o))
+            btn.clicked.connect(lambda _, o=offset: self.apply_candidate_offset(o))
             
             # Style based on selection and scores
             if is_selected:
@@ -943,14 +968,16 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         else:
             self._append_log(f'[FEEDBACK] Offset {current_offset:+.3f}s rated as "{rating}" - Manual offset\n')
         
-        # Log to file for analysis
-        feedback_file = 'video_music_sync_feedback.log'
+        # Log to file next to video (deterministic location)
+        video = self.ed_video.text().strip()
+        if video and os.path.isfile(video):
+            feedback_file = os.path.join(os.path.dirname(os.path.abspath(video)), 'video_music_sync_feedback.log')
+        else:
+            feedback_file = 'video_music_sync_feedback.log'
+        audio = self.ed_audio.text().strip()
         try:
             with open(feedback_file, 'a', encoding='utf-8') as f:
-                import datetime
                 timestamp = datetime.datetime.now().isoformat()
-                video = self.ed_video.text().strip()
-                audio = self.ed_audio.text().strip()
                 
                 f.write(f"{timestamp}|{rating}|{current_offset:.3f}|{video}|{audio}")
                 if candidate_info:
@@ -1303,27 +1330,6 @@ def _get_local_temp_dir(reference_path: str) -> str:
     os.makedirs(temp_base, exist_ok=True)
     return temp_base
 
-@dataclass
-class SyncPoint:
-    """Individual sync point from cross-correlation analysis."""
-    segment_start_s: float
-    offset_s: float
-    correlation: float
-    confidence: str  # 'high', 'medium', 'low'
-
-@dataclass
-class SyncResult:
-    video_path: str
-    audio_path: str
-    output_path: str
-    video_duration_s: float
-    target_audio_duration_s: float
-    final_offset_s: float
-    sync_points: list  # List of SyncPoint dicts
-    offset_method: str  # 'median', 'weighted_average', 'single_peak'
-    sync_quality: str  # 'excellent', 'ok', 'fair', 'poor'
-    notes: str = ""
-
 def load_audio_from_video(video_path: str, sr: int) -> Tuple[np.ndarray, int, float]:
     """Extract audio from video using moviepy and resample to sr with librosa.
     Returns (mono_audio, sr, duration_seconds)."""
@@ -1491,56 +1497,6 @@ def randomized_sampling_offset_search(video_y: np.ndarray, target_y: np.ndarray,
     
     return results
 
-def compute_consensus_offset(sync_points: list) -> Tuple[float, str, str]:
-    """Compute final offset from multiple sync points using robust consensus.
-    ONLY uses high-confidence points. Rejects inconsistent data.
-    Returns (final_offset_s, method_used, quality_assessment).
-    """
-    if not sync_points:
-        return 0.0, 'none', 'poor'
-    
-    # ONLY use high confidence points - reject medium/low
-    high_conf_points = [sp for sp in sync_points if sp.confidence == 'high']
-    
-    if len(high_conf_points) < 2:
-        # Not enough reliable data
-        print(f"[WARNING] Only {len(high_conf_points)} high-confidence sync points found. Need at least 2.")
-        return 0.0, 'insufficient_confidence', 'poor'
-    
-    offsets = np.array([sp.offset_s for sp in high_conf_points])
-    correlations = np.array([sp.correlation for sp in high_conf_points])
-    
-    # Check consistency - all offsets should be very close
-    offset_std = float(np.std(offsets))
-    offset_range = float(np.max(offsets) - np.min(offsets))
-    
-    print(f"[CONSENSUS] High-confidence offsets: {[f'{o:+.3f}' for o in offsets]}")
-    print(f"[CONSENSUS] Offset std dev: {offset_std:.3f}s, range: {offset_range:.3f}s")
-    
-    # If offsets vary by more than 0.5 seconds, something is wrong
-    if offset_range > 0.5:
-        print(f"[WARNING] High-confidence offsets are inconsistent (range={offset_range:.3f}s > 0.5s)")
-        print("[WARNING] This suggests beat detection failed or tracks are not the same song.")
-        return 0.0, 'inconsistent_offsets', 'poor'
-    
-    # Use median for robustness
-    final_offset = float(np.median(offsets))
-    method = 'median_high_confidence'
-    
-    # Assess quality based on consistency
-    avg_correlation = float(np.mean(correlations))
-    
-    if offset_std < 0.1 and avg_correlation > 0.8:
-        quality = 'excellent'
-    elif offset_std < 0.2 and avg_correlation > 0.7:
-        quality = 'ok'
-    elif offset_std < 0.3:
-        quality = 'fair'
-    else:
-        quality = 'poor'
-    
-    return final_offset, method, quality
-
 def apply_offset(y: np.ndarray, sr: int, offset_s: float) -> np.ndarray:
     """Apply offset by padding (offset>0) or trimming (offset<0)."""
     if abs(offset_s) < 1e-6:
@@ -1610,9 +1566,9 @@ def search_sync_offset(
     """Search for best sync offset without exporting. Returns SyncResult with candidates."""
     # Load sources
     print(f"[LOAD] Video: {video_path}")
-    video_audio_waveform, video_audio_sample_rate, video_duration_seconds = load_audio_from_video(video_path, sr)
+    video_audio_waveform, _, video_duration_seconds = load_audio_from_video(video_path, sr)
     print(f"[LOAD] Target audio/video: {target_audio_path}")
-    target_audio_waveform, target_audio_sample_rate, target_duration_seconds = load_audio_from_any(target_audio_path, sr)
+    target_audio_waveform, _, target_duration_seconds = load_audio_from_any(target_audio_path, sr)
 
     # randomized sampling offset search with similarity scoring
     print("\n[ANALYZE] Performing offset search...")
@@ -1644,9 +1600,6 @@ def search_sync_offset(
               f"chroma={result['chroma_corr']:.3f}, onset={result['onset_corr']:.3f}")
     
     # Smart decision: Balance chroma (melody) with onset (rhythm)
-    # Check if top chroma is significantly better than 2nd place
-    chroma_gap = sorted_by_chroma[0]['chroma_corr'] - sorted_by_chroma[1]['chroma_corr'] if len(sorted_by_chroma) > 1 else 0
-    
     # Check if best chroma is in a different offset range than best combined (indicates intro/outro difference)
     offset_difference = abs(best_chroma['offset_s'] - best_combined['offset_s'])
     
@@ -1694,7 +1647,7 @@ def search_sync_offset(
         final_offset_s = best_combined['offset_s']
         best_score = best_combined['combined_score']
         offset_method = 'multi_feature_combined'
-        print(f"\n[DECISION] Using COMBINED score (no clear chroma advantage)")
+        print("\n[DECISION] Using COMBINED score (no clear chroma advantage)")
         
         if best_score > 0.6:
             sync_quality = 'ok'

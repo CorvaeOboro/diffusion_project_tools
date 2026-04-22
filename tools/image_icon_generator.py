@@ -1,66 +1,15 @@
 """
-LAUNCH TOOLS
-A GUI to display and launch tools from the diffusion project venv.
-Arranges and prioritizes common tools.
+IMAGE ICON GENERATOR
+Emoji-based icon composer for project tools. Composes 1-3 emoji layers
+onto a transparent canvas using a "golden trio" layout, with optional
+per-tool overrides and randomization. Includes a Tkinter preview UI.
 
-Diffusion Project Python Tools (synced with launch_tools.py):
-
-// IMAGE REVIEW --------------------------
-- image_review_and_rank_multi_project.py
-- image_review_and_rank.py
-
-// PROMPT --------------------------
-- gen_project_prompt_entry.py
-- image_text_prompt_tools.py
-
-// IMAGE TOOLS --------------------------
-- image_editor_layered.py
-- image_icon_generator.py
-- image_inspect_bmp.py
-- image_metadata_badword_scanner.py
-- image_psd_reconstruct.py
-- comfyui_workflow_color_edit.py
-
-// SORT / VOICE --------------------------
-- tensor_tools_all.py
-- voice_action_organizer.py
-
-// VIDEO --------------------------
-- video_combine.py
-- video_clip_marker.py
-- video_place_in_image_composite.py
-- video_webp_pingpong.py
-- video_review_and_rank_multi_project.py
-- video_psd_to_timelapse_anim.py
-- video_add_audio.py
-- video_editor_word_rating.py
-- VIDEO_cursor_removal.py
-- VIDEO_image_sequence_to_webp.py
-- video_audio_batch_processor.py
-- video_interlacing_fix.py
-- video_to_gif_cropper.py
-- audio_timing_beat.py
-
-// SD WEBUI PROJECT --------------------------
-- sd_batch_image_gen_auto1111_webui.py
-- projects_from_civitai_info.py
-- projects_from_images.py
-- lora_variants.py
-- gen_batch_prompts_in_projects.py
-- gen_image_variant_grid_explore.py
-- lora_previews_to_list.py
-- tensor_lora_check_compatible_checkpoint.py
-- project_status_dashboard.py
-
-// DEV TOOLS --------------------------
-- dev_python_imports_to_top.py
-- dev_python_requirements_env.py
-- test_safetensors.py
+VERSION::20260324
+STATUS::working
 """
 
 import os
-import sys
-import math
+import random
 from pathlib import Path
 from typing import Dict, List, Optional
 import tkinter as tk
@@ -127,30 +76,14 @@ TOOL_EMOJIS = {
 
 # ========================= Icon Composer Focused Code ========================= #
 # Paths & defaults
-ICON_OUTPUT_DIR = 'icons'
-EMOJI_ASSET_DIR = os.path.join('icons', 'ref', 'emoji')
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = os.path.dirname(_SCRIPT_DIR)
+ICON_OUTPUT_DIR = os.path.join(_PROJECT_ROOT, 'icons')
+EMOJI_ASSET_DIR = os.path.join(_PROJECT_ROOT, 'icons', 'ref', 'emoji')
 DEFAULT_SIZE = 128
 
 def emoji_codepoints(emoji: str) -> str:
     return '-'.join(f'{ord(c):x}' for c in emoji)
-
-def find_best_emoji_asset(emoji: str) -> Optional[Path]:
-    cp = emoji_codepoints(emoji)
-    base = f'emoji_{cp}_'
-    if not os.path.isdir(EMOJI_ASSET_DIR):
-        return None
-    best = None
-    best_size = -1
-    for name in os.listdir(EMOJI_ASSET_DIR):
-        if name.startswith(base) and name.endswith('.png'):
-            try:
-                size_val = int(name[len(base):-4])
-            except Exception:
-                size_val = 0
-            if size_val > best_size:
-                best_size = size_val
-                best = name
-    return Path(EMOJI_ASSET_DIR) / best if best else None
 
 def render_emoji_fallback(emoji: str, px: int) -> Image.Image:
     font_paths = [
@@ -234,17 +167,23 @@ def place_layer(base: Image.Image, layer: Dict):
     cy = float(layer.get('cy', 0.5)) * H
     anchor = str(layer.get('anchor', 'center')).lower()
     if anchor == 'center':
-        x0 = int(round(cx - sw / 2)); y0 = int(round(cy - sh / 2))
+        x0 = int(round(cx - sw / 2))
+        y0 = int(round(cy - sh / 2))
     elif anchor == 'tl':
-        x0 = int(round(cx)); y0 = int(round(cy))
+        x0 = int(round(cx))
+        y0 = int(round(cy))
     elif anchor == 'tr':
-        x0 = int(round(cx - sw)); y0 = int(round(cy))
+        x0 = int(round(cx - sw))
+        y0 = int(round(cy))
     elif anchor == 'bl':
-        x0 = int(round(cx)); y0 = int(round(cy - sh))
+        x0 = int(round(cx))
+        y0 = int(round(cy - sh))
     elif anchor == 'br':
-        x0 = int(round(cx - sw)); y0 = int(round(cy - sh))
+        x0 = int(round(cx - sw))
+        y0 = int(round(cy - sh))
     else:
-        x0 = int(round(cx - sw / 2)); y0 = int(round(cy - sh / 2))
+        x0 = int(round(cx - sw / 2))
+        y0 = int(round(cy - sh / 2))
     base.alpha_composite(sprite, (x0, y0))
 
 def compose_icon_for_tool(tool_file: str, size: int, layers_override: Optional[List[Dict]] = None) -> Image.Image:
@@ -276,7 +215,7 @@ def infer_all_tools() -> List[str]:
     return sorted(list(TOOL_EMOJIS.keys()))
 
 # ---------------- UI: Temp emoji cache + interactive preview ---------------- #
-TEMP_EMOJI_DIR = os.path.join('icons', '_tmp_emoji')
+TEMP_EMOJI_DIR = os.path.join(_PROJECT_ROOT, 'icons', '_tmp_emoji')
 
 def ensure_temp_dir():
     os.makedirs(TEMP_EMOJI_DIR, exist_ok=True)
@@ -286,7 +225,7 @@ def ensure_temp_emoji_image(emoji: str, px: int) -> Path:
     We always (re)create to keep the flow simple and deterministic for this session.
     """
     ensure_temp_dir()
-    code = '-'.join(f'{ord(c):x}' for c in emoji)
+    code = emoji_codepoints(emoji)
     out_path = Path(TEMP_EMOJI_DIR) / f"emoji_{code}_{px}.png"
     img = render_emoji_fallback(emoji, px)
     img.save(out_path)
@@ -298,8 +237,6 @@ def composition_from_tool(tool_file: str) -> List[Dict]:
     emoji_str = TOOL_EMOJIS.get(tool_file, '')
     emojis = [ch for ch in emoji_str if ch.strip()]
     return golden_trio_default(emojis[:3])
-
-import random
 
 def randomize_composition(emojis: List[str]) -> List[Dict]:
     """Create a randomized but controlled composition from the given emojis.
@@ -332,7 +269,7 @@ class IconComposerUI(tk.Tk):
         self.title('Icon Composer - Emoji Placeholder Generator')
         self.geometry('900x480')
         self.configure(bg='#20232a')
-        self.preview_size = 256
+        self.preview_size = DEFAULT_SIZE
         self.current_tool: Optional[str] = None
         self.current_layers: List[Dict] = []
         self._preview_tk = None

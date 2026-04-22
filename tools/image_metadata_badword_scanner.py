@@ -28,6 +28,7 @@ TODO:
 long good words should protect against small bad word removal 
 
 VERSION::20251001
+STATUS::working
 """
 #//========================================================================================
 import sys
@@ -37,10 +38,9 @@ from enum import Enum
 from typing import Set, Tuple, Optional
 
 from PyQt5.QtWidgets import (
-    QApplication, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QLabel, QListWidget, QCheckBox,
-    QMainWindow, QFileDialog, QTextEdit, QWidget, QSizePolicy
+    QApplication, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QLabel, QListWidget,
+    QFileDialog, QWidget, QSizePolicy
 )
-from PyQt5.QtGui import QPixmap, QDragEnterEvent, QDropEvent
 from PyQt5.QtCore import Qt
 
 import qdarkstyle
@@ -346,7 +346,6 @@ class BadWordScannerCore:
         metadata_text = self.scanner.extract_metadata_text(file_path)
         if not metadata_text:
             return {'metadata_text': None, 'badwords': [], 'goodwords': [], 'unknownwords': []}
-        import re
         # For unknown word calculation, replace newlines with spaces and underscores with spaces
         cleaned_text = metadata_text.replace('\n', ' ').replace('_', ' ')
         words_in_text = set(re.findall(r'\b\w+\b', cleaned_text.lower()))
@@ -471,7 +470,6 @@ class BadWordScannerCore:
             for bad_word in sorted_bad_words:
                 if bad_word in cleaned_metadata.lower():
                     # Count occurrences (case-insensitive)
-                    import re
                     matches = re.findall(re.escape(bad_word), cleaned_metadata, re.IGNORECASE)
                     removed_count += len(matches)
                     # Remove all occurrences (case-insensitive)
@@ -563,6 +561,86 @@ class BadWordScannerCore:
         except Exception as e:
             print(f"[Core] Error cleaning image {file_path}: {e}")
             return False, 0
+
+    _SUPPORTED_IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.bmp', '.webp'}
+
+    def batch_scan_folder(self, folder):
+        """
+        Scan all supported images in a folder for bad words.
+        Returns a list of (file_path, scan_result) for files that contain bad words.
+        """
+        results = []
+        if not os.path.isdir(folder):
+            print(f"[Core] Folder not found: {folder}")
+            return results
+        for fname in sorted(os.listdir(folder)):
+            ext = os.path.splitext(fname)[1].lower()
+            if ext not in self._SUPPORTED_IMAGE_EXTS:
+                continue
+            fpath = os.path.join(folder, fname)
+            try:
+                scan = self.scan_image(fpath)
+                if scan.get('badwords'):
+                    results.append((fpath, scan))
+                    print(f"[Core] Bad words in: {fname}")
+            except Exception as e:
+                print(f"[Core] Error scanning {fname}: {e}")
+        print(f"[Core] Batch scan complete: {len(results)} files with bad words out of folder {folder}")
+        return results
+
+    def batch_clean_folder(self, folder):
+        """
+        Remove bad words from all supported images in a folder.
+        Returns a list of (file_path, removed_count) for files that were cleaned.
+        """
+        results = []
+        if not os.path.isdir(folder):
+            print(f"[Core] Folder not found: {folder}")
+            return results
+        for fname in sorted(os.listdir(folder)):
+            ext = os.path.splitext(fname)[1].lower()
+            if ext not in self._SUPPORTED_IMAGE_EXTS:
+                continue
+            fpath = os.path.join(folder, fname)
+            try:
+                removed, msg = self.remove_bad_words_from_file(fpath)
+                if removed > 0:
+                    results.append((fpath, removed))
+                print(msg)
+            except Exception as e:
+                print(f"[Core] Error cleaning {fname}: {e}")
+        print(f"[Core] Batch clean complete: {len(results)} files cleaned in folder {folder}")
+        return results
+
+    def clean_json_file(self, file_path):
+        """
+        Load a JSON file, remove bad words from all string values, return (cleaned_data, removed_count).
+        Returns (None, 0) on failure.
+        """
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                json_data = json.load(f)
+            removed_count = 0
+            cleaned_data = {}
+            sorted_bad_words = sorted(self.bad_words, key=len, reverse=True)
+            for k, v in json_data.items():
+                if isinstance(v, str):
+                    cleaned_v = v
+                    for bad_word in sorted_bad_words:
+                        if bad_word in cleaned_v.lower():
+                            pattern = re.escape(bad_word)
+                            matches = re.findall(pattern, cleaned_v, re.IGNORECASE)
+                            removed_count += len(matches)
+                            cleaned_v = re.sub(pattern, "", cleaned_v, flags=re.IGNORECASE)
+                    cleaned_v = re.sub(r'\s+', ' ', cleaned_v).strip()
+                    cleaned_data[k] = cleaned_v
+                else:
+                    cleaned_data[k] = v
+            self.cleaned_json_data = cleaned_data
+            return cleaned_data, removed_count
+        except Exception as e:
+            print(f"[Core] Error cleaning JSON file {file_path}: {e}")
+            return None, 0
 
 class BadWordScannerUI(QWidget):
     """
@@ -790,7 +868,6 @@ class BadWordScannerUI(QWidget):
                 elif isinstance(obj, str):
                     all_text_parts.append(obj)
                     # Count words in this text
-                    import re
                     words = re.findall(r'\b\w+\b', obj.lower())
                     total_words_in_json += len(words)
             
@@ -801,7 +878,6 @@ class BadWordScannerUI(QWidget):
             cleaned_text = combined_text.replace('\n', ' ').replace('_', ' ')
             
             # Find all unique words in the JSON
-            import re
             words_in_json = set(re.findall(r'\b\w+\b', cleaned_text.lower()))
             
             # Find bad words
@@ -874,7 +950,6 @@ class BadWordScannerUI(QWidget):
             save_path, _ = QFileDialog.getSaveFileName(self, "Save Cleaned JSON", file_path, "JSON Files (*.json)")
             if save_path:
                 with open(save_path, 'w', encoding='utf-8') as f:
-                    import json
                     json.dump(cleaned_data, f, indent=2, ensure_ascii=False)
                 print(f"[UI] Saved cleaned JSON to: {save_path} (removed {removed} bad words)")
         else:
@@ -916,16 +991,6 @@ class BadWordScannerUI(QWidget):
                 print(f"[UI] {message}")
         else:
             print("[UI] No word entered to add to bad word list.")
-
-    def UI_scan_json_dialog(self):
-        file_name, _ = QFileDialog.getOpenFileName(self, "Open JSON File", "", "JSON Files (*.json)")
-        if file_name:
-            badwords, badword_locations = self.core.scan_json(file_name)
-            self.current_file_label.setText(f"Scanned: {os.path.basename(file_name)} (JSON)")
-            self.last_scanned_file = file_name
-            self.last_badwords = badwords
-            self.UI_update_word_lists([w for w,_,_ in badwords])
-            print(f"[UI] Scanned JSON: {file_name}, found {len(badwords)} bad words.")
 
     def UI_update_badword_label(self):
         file_path = getattr(self.core, 'badword_file', None)
@@ -971,19 +1036,6 @@ class BadWordScannerUI(QWidget):
             # Rescan last file for immediate feedback
             self.UI_rescan_last_file()
 
-    def UI_save_good_word_to_file(self, word): #
-        file_path = getattr(self, 'goodword_file', None)
-        if not file_path:
-            # Default to good_words.txt in script dir
-            file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "good_words.txt")
-            self.goodword_file = file_path
-        try:
-            with open(file_path, "a", encoding="utf-8") as f:
-                f.write(word + "\n")
-            print(f"[UI] Added '{word}' to good words and saved to: {os.path.basename(file_path)}")
-        except Exception as e:
-            print(f"[UI] Failed to save good word to file: {e}")
-
     def UI_update_word_lists(self, found_badwords=None, found_goodwords=None, found_unknownwords=None):
         # Repopulate only the UI lists, not the underlying sets
         self.badwords_list.clear()
@@ -1009,18 +1061,20 @@ class BadWordScannerUI(QWidget):
         print(f"[UI] Good words file label updated: {file_path} ({count} words)")
 
     def UI_reload_good_words_from_file(self):
-        good_words, file_path = self.core.reload_good_words_from_file()
-        self.good_words = good_words
+        good_words, file_path = self.core.load_word_list_from_file(WordListType.GOOD_WORDS)
         self.goodword_file = file_path
-        self.goodword_label.setText(f"Loaded: {len(self.good_words)} good words from {os.path.basename(file_path)}")
-        print(f"[UI] Good words file label updated: {file_path} ({len(self.good_words)} words)")
+        if file_path:
+            self.goodword_label.setText(f"Loaded: {len(self.core.good_words)} good words from {os.path.basename(file_path)}")
+        else:
+            self.goodword_label.setText("No good word list loaded")
+        print(f"[UI] Good words reloaded: {file_path} ({len(self.core.good_words)} words)")
         self.UI_update_word_lists()
 
     def UI_load_file_dialog(self): #
         file_name, _ = QFileDialog.getOpenFileName(self, "Open File", "", "Images/JSON (*.jpg *.jpeg *.bmp *.png *.webp *.json)")
         if file_name:
             if file_name.lower().endswith((".jpg", ".jpeg", ".bmp", ".png", ".webp")):
-                self.scan_image(file_name)
+                self.UI_scan_image(file_name)
             elif file_name.lower().endswith(".json"):
                 self.UI_scan_json(file_name)
 

@@ -59,6 +59,7 @@ FEATURES TODO :
 - [ ] add more "Simplify" prompt buttons such as = ( remove loras ) , deduplicate ( comma delimeter based)
 
 VERSION::20260124
+STATUS::active
 """
 
 import os
@@ -67,12 +68,35 @@ from tkinter import ttk
 import tkinter.font as tkfont
 from PIL import Image, ImageTk
 import re
-from PIL import Image
 import shutil
 import json
 import random
 
 class ItemDataEntryUI(tk.Tk):
+    # Centralized prompt type configuration: md_key -> (filename, content_key, path_key)
+    PROMPT_TYPES = {
+        "sdxl_pos":    ("prompt_sdxl.md",             "prompt_sdxl_content",         "prompt_sdxl_path"),
+        "sdxl_neg":    ("prompt_sdxl_negative.md",    "prompt_sdxl_neg_content",     "prompt_sdxl_neg_path"),
+        "sd15_pos":    ("prompt_sd15.md",             "prompt_sd15_content",         "prompt_sd15_path"),
+        "sd15_neg":    ("prompt_sd15_negative.md",    "prompt_sd15_neg_content",     "prompt_sd15_neg_path"),
+        "flux":        ("prompt_flux.md",             "prompt_flux_content",         "prompt_flux_path"),
+        "video":       ("prompt_video.md",            "prompt_video_content",        "prompt_video_path"),
+        "video_wan22": ("prompt_video_wan22.md",      "prompt_video_wan22_content",  "prompt_video_wan22_path"),
+        "florence":    ("prompt_florence.md",          "prompt_florence_content",     "prompt_florence_path"),
+    }
+
+    # UI widget config for each prompt type: (md_key, display_label, bg_color)
+    PROMPT_WIDGET_CONFIG = [
+        ("sdxl_pos",    "SDXL Positive",  "#2a332a"),
+        ("sdxl_neg",    "SDXL Negative",  "#332a2a"),
+        ("sd15_pos",    "SD15 Positive",  "#2a332a"),
+        ("sd15_neg",    "SD15 Negative",  "#332a2a"),
+        ("flux",        "Flux",           "#2d2d2d"),
+        ("video",       "Video",          "#2d2d2d"),
+        ("video_wan22", "Video Wan22",    "#2d2a33"),
+        ("florence",    "Florence",       "#2d2d2d"),
+    ]
+
     def __init__(self, default_folder=""):
         super().__init__()
         self.title("Item Data Entry")
@@ -127,8 +151,6 @@ class ItemDataEntryUI(tk.Tk):
 
         # Store the active text field info
         self.active_text_widget = None
-        self.active_text_label = None
-        self.active_preview_image = None
         self.active_item = None  # Currently selected item data
         self.active_md_key = None
 
@@ -219,7 +241,6 @@ class ItemDataEntryUI(tk.Tk):
         # -------------------------------
         self.table_preview_minsize_px = 150
         self.table_text_width_chars = 25
-        self.table_text_padx = 0
         self.table_text_font = tkfont.nametofont("TkDefaultFont")
         self.table_text_col_minsize_px = int(self.table_text_font.measure("0" * self.table_text_width_chars))
 
@@ -242,29 +263,9 @@ class ItemDataEntryUI(tk.Tk):
         hdr_preview = ttk.Label(header_frame, text="", anchor="center", width=20)
         hdr_preview.grid(row=0, column=0, padx=(5, 10))
 
-        hdr_sdxl_pos = ttk.Label(header_frame, text="SDXL Positive", anchor="center")
-        hdr_sdxl_pos.grid(row=0, column=1, padx=0, sticky="ew")
-
-        hdr_sdxl_neg = ttk.Label(header_frame, text="SDXL Negative", anchor="center")
-        hdr_sdxl_neg.grid(row=0, column=2, padx=0, sticky="ew")
-
-        hdr_sd15_pos = ttk.Label(header_frame, text="SD15 Positive", anchor="center")
-        hdr_sd15_pos.grid(row=0, column=3, padx=0, sticky="ew")
-
-        hdr_sd15_neg = ttk.Label(header_frame, text="SD15 Negative", anchor="center")
-        hdr_sd15_neg.grid(row=0, column=4, padx=0, sticky="ew")
-
-        hdr_flux = ttk.Label(header_frame, text="Flux", anchor="center")
-        hdr_flux.grid(row=0, column=5, padx=0, sticky="ew")
-
-        hdr_video = ttk.Label(header_frame, text="Video", anchor="center")
-        hdr_video.grid(row=0, column=6, padx=0, sticky="ew")
-
-        hdr_video_wan22 = ttk.Label(header_frame, text="Video Wan22", anchor="center")
-        hdr_video_wan22.grid(row=0, column=7, padx=0, sticky="ew")
-
-        hdr_florence = ttk.Label(header_frame, text="Florence", anchor="center")
-        hdr_florence.grid(row=0, column=8, sticky="ew")
+        for col_idx, (_md_key, display_label, _bg) in enumerate(self.PROMPT_WIDGET_CONFIG):
+            hdr = ttk.Label(header_frame, text=display_label, anchor="center")
+            hdr.grid(row=0, column=col_idx + 1, padx=0, sticky="ew")
 
         self.canvas = tk.Canvas(self.container_frame, bg="black", highlightthickness=0)
         self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -412,8 +413,7 @@ class ItemDataEntryUI(tk.Tk):
         for md_file in md_files:
             md_path = os.path.join(prompt_folder, md_file)
             if not os.path.exists(md_path):
-                with open(md_path, 'w', encoding='utf-8') as f:
-                    pass
+                open(md_path, 'w', encoding='utf-8').close()
         # Refresh UI
         self.scan_folder()
         self.refresh_items_display()
@@ -684,8 +684,7 @@ class ItemDataEntryUI(tk.Tk):
         for md_file in md_files:
             md_path = os.path.join(prompt_folder, md_file)
             if not os.path.exists(md_path):
-                with open(md_path, 'w', encoding='utf-8') as f:
-                    pass  # blank file
+                open(md_path, 'w', encoding='utf-8').close()
 
     # ------------------------------------------------------------------------
 
@@ -874,99 +873,24 @@ class ItemDataEntryUI(tk.Tk):
             else:
                 self.debug_print(f"_add_item_data('{base_name}'): prompt folder missing under '{subfolder_path}'")
         
-        # Identify potential .md files
-        prompt_sdxl_path = os.path.join(prompt_folder, "prompt_sdxl.md")
-        prompt_sdxl_neg_path = os.path.join(prompt_folder, "prompt_sdxl_negative.md")
-        prompt_sd15_path = os.path.join(prompt_folder, "prompt_sd15.md")
-        prompt_sd15_neg_path = os.path.join(prompt_folder, "prompt_sd15_negative.md")
-        prompt_flux_path = os.path.join(prompt_folder, "prompt_flux.md")
-        prompt_video_path = os.path.join(prompt_folder, "prompt_video.md")
-        prompt_video_wan22_path = os.path.join(prompt_folder, "prompt_video_wan22.md")
-        prompt_florence_path = os.path.join(prompt_folder, "prompt_florence.md")
-
-        # Read existing content
-        prompt_sdxl_content = ""
-        if os.path.isfile(prompt_sdxl_path):
-            with open(prompt_sdxl_path, "r", encoding="utf-8") as f:
-                prompt_sdxl_content = f.read()
-        else:
-            self.debug_print(f"_add_item_data('{base_name}'): missing {prompt_sdxl_path}")
-        
-        prompt_sdxl_neg_content = ""
-        if os.path.isfile(prompt_sdxl_neg_path):
-            with open(prompt_sdxl_neg_path, "r", encoding="utf-8") as f:
-                prompt_sdxl_neg_content = f.read()
-        else:
-            self.debug_print(f"_add_item_data('{base_name}'): missing {prompt_sdxl_neg_path}")
-
-        prompt_sd15_content = ""
-        if os.path.isfile(prompt_sd15_path):
-            with open(prompt_sd15_path, "r", encoding="utf-8") as f:
-                prompt_sd15_content = f.read()
-        else:
-            self.debug_print(f"_add_item_data('{base_name}'): missing {prompt_sd15_path}")
-        
-        prompt_sd15_neg_content = ""
-        if os.path.isfile(prompt_sd15_neg_path):
-            with open(prompt_sd15_neg_path, "r", encoding="utf-8") as f:
-                prompt_sd15_neg_content = f.read()
-        else:
-            self.debug_print(f"_add_item_data('{base_name}'): missing {prompt_sd15_neg_path}")
-
-        prompt_flux_content = ""
-        if os.path.isfile(prompt_flux_path):
-            with open(prompt_flux_path, "r", encoding="utf-8") as f:
-                prompt_flux_content = f.read()
-        else:
-            self.debug_print(f"_add_item_data('{base_name}'): missing {prompt_flux_path}")
-
-        prompt_video_content = ""
-        if os.path.isfile(prompt_video_path):
-            with open(prompt_video_path, "r", encoding="utf-8") as f:
-                prompt_video_content = f.read()
-        else:
-            self.debug_print(f"_add_item_data('{base_name}'): missing {prompt_video_path}")
-
-        prompt_video_wan22_content = ""
-        if os.path.isfile(prompt_video_wan22_path):
-            with open(prompt_video_wan22_path, "r", encoding="utf-8") as f:
-                prompt_video_wan22_content = f.read()
-        else:
-            self.debug_print(f"_add_item_data('{base_name}'): missing {prompt_video_wan22_path}")
-
-        prompt_florence_content = ""
-        if os.path.isfile(prompt_florence_path):
-            with open(prompt_florence_path, "r", encoding="utf-8") as f:
-                prompt_florence_content = f.read()
-        else:
-            self.debug_print(f"_add_item_data('{base_name}'): missing {prompt_florence_path}")
-
-        self.items_data.append({
+        # Read prompt files using centralized PROMPT_TYPES config
+        item = {
             "base_name": base_name,
             "psd_path": psd_path,
             "png_path": png_path,
             "subfolder_path": subfolder_path,
-
-            # File path references
-            "prompt_sdxl_path": prompt_sdxl_path,
-            "prompt_sdxl_neg_path": prompt_sdxl_neg_path,
-            "prompt_sd15_path": prompt_sd15_path,
-            "prompt_sd15_neg_path": prompt_sd15_neg_path,
-            "prompt_flux_path": prompt_flux_path,
-            "prompt_video_path": prompt_video_path,
-            "prompt_video_wan22_path": prompt_video_wan22_path,
-            "prompt_florence_path": prompt_florence_path,
-
-            # File content
-            "prompt_sdxl_content": prompt_sdxl_content,
-            "prompt_sdxl_neg_content": prompt_sdxl_neg_content,
-            "prompt_sd15_content": prompt_sd15_content,
-            "prompt_sd15_neg_content": prompt_sd15_neg_content,
-            "prompt_flux_content": prompt_flux_content,
-            "prompt_video_content": prompt_video_content,
-            "prompt_video_wan22_content": prompt_video_wan22_content,
-            "prompt_florence_content": prompt_florence_content,
-        })
+        }
+        for md_key, (filename, content_key, path_key) in self.PROMPT_TYPES.items():
+            file_path = os.path.join(prompt_folder, filename)
+            item[path_key] = file_path
+            content = ""
+            if os.path.isfile(file_path):
+                with open(file_path, "r", encoding="utf-8") as f:
+                    content = f.read()
+            else:
+                self.debug_print(f"_add_item_data('{base_name}'): missing {file_path}")
+            item[content_key] = content
+        self.items_data.append(item)
 
     def refresh_items_display(self):
         """Clear and rebuild the list of items in the scrollable frame."""
@@ -984,14 +908,7 @@ class ItemDataEntryUI(tk.Tk):
                 continue
             # If filter is ON, skip if any content is non-empty
             if show_only_blank:
-                if (item["prompt_sdxl_content"].strip() or
-                    item["prompt_sdxl_neg_content"].strip() or
-                    item["prompt_sd15_content"].strip() or
-                    item["prompt_sd15_neg_content"].strip() or
-                    item["prompt_flux_content"].strip() or
-                    item["prompt_video_content"].strip() or
-                    item["prompt_video_wan22_content"].strip() or
-                    item["prompt_florence_content"].strip()):
+                if any(item[ct].strip() for _, (_, ct, _) in self.PROMPT_TYPES.items()):
                     continue
             
             row_frame = ttk.Frame(self.items_frame)
@@ -1027,112 +944,22 @@ class ItemDataEntryUI(tk.Tk):
             # Content frame for text fields to the right of the image
             content_frame = ttk.Frame(content_container)
             content_frame.grid(row=0, column=1, sticky="ew")
-            for col in range(0, 8):
+            for col in range(0, len(self.PROMPT_WIDGET_CONFIG)):
                 content_frame.grid_columnconfigure(col, minsize=self.table_text_col_minsize_px, uniform="prompt_cols")
 
-            # SDXL Positive prompt - slight green tint
-            prompt_text_sdxl = tk.Text(content_frame, width=25, height=6, bg="#2a332a", fg="white", font=self.table_text_font)
-            prompt_text_sdxl.insert("1.0", item["prompt_sdxl_content"])
-            prompt_text_sdxl.grid(row=0, column=0, sticky="nsew", padx=0, pady=1)
-            prompt_text_sdxl.bind("<KeyRelease>", 
-                lambda e, a=item, tw=prompt_text_sdxl, key="sdxl_pos": 
-                    self.on_text_change(a, tw, key)
-            )
-            prompt_text_sdxl.bind("<FocusIn>",
-                lambda e, tw=prompt_text_sdxl, label="SDXL Positive", a=item, key="sdxl_pos":
-                    self.on_text_field_focus(tw, label, a, key)
-            )
-
-            # SDXL Negative prompt - slight red tint
-            neg_prompt_text_sdxl = tk.Text(content_frame, width=25, height=6, bg="#332a2a", fg="white", font=self.table_text_font)
-            neg_prompt_text_sdxl.insert("1.0", item["prompt_sdxl_neg_content"])
-            neg_prompt_text_sdxl.grid(row=0, column=1, sticky="nsew", padx=0, pady=1)
-            neg_prompt_text_sdxl.bind("<KeyRelease>",
-                lambda e, a=item, tw=neg_prompt_text_sdxl, key="sdxl_neg":
-                    self.on_text_change(a, tw, key)
-            )
-            neg_prompt_text_sdxl.bind("<FocusIn>",
-                lambda e, tw=neg_prompt_text_sdxl, label="SDXL Negative", a=item, key="sdxl_neg":
-                    self.on_text_field_focus(tw, label, a, key)
-            )
-
-            # SD15 Positive prompt - slight green tint
-            prompt_text_sd15 = tk.Text(content_frame, width=25, height=6, bg="#2a332a", fg="white", font=self.table_text_font)
-            prompt_text_sd15.insert("1.0", item["prompt_sd15_content"])
-            prompt_text_sd15.grid(row=0, column=2, sticky="nsew", padx=0, pady=1)
-            prompt_text_sd15.bind("<KeyRelease>",
-                lambda e, a=item, tw=prompt_text_sd15, key="sd15_pos":
-                    self.on_text_change(a, tw, key)
-            )
-            prompt_text_sd15.bind("<FocusIn>",
-                lambda e, tw=prompt_text_sd15, label="SD15 Positive", a=item, key="sd15_pos":
-                    self.on_text_field_focus(tw, label, a, key)
-            )
-
-            # SD15 Negative prompt - slight red tint
-            neg_prompt_text_sd15 = tk.Text(content_frame, width=25, height=6, bg="#332a2a", fg="white", font=self.table_text_font)
-            neg_prompt_text_sd15.insert("1.0", item["prompt_sd15_neg_content"])
-            neg_prompt_text_sd15.grid(row=0, column=3, sticky="nsew", padx=0, pady=1)
-            neg_prompt_text_sd15.bind("<KeyRelease>",
-                lambda e, a=item, tw=neg_prompt_text_sd15, key="sd15_neg":
-                    self.on_text_change(a, tw, key)
-            )
-            neg_prompt_text_sd15.bind("<FocusIn>",
-                lambda e, tw=neg_prompt_text_sd15, label="SD15 Negative", a=item, key="sd15_neg":
-                    self.on_text_field_focus(tw, label, a, key)
-            )
-
-            # Flux prompt - neutral dark gray
-            prompt_text_flux = tk.Text(content_frame, width=25, height=6, bg="#2d2d2d", fg="white", font=self.table_text_font)
-            prompt_text_flux.insert("1.0", item["prompt_flux_content"])
-            prompt_text_flux.grid(row=0, column=4, sticky="nsew", padx=0, pady=1)
-            prompt_text_flux.bind("<KeyRelease>",
-                lambda e, a=item, tw=prompt_text_flux, key="flux":
-                    self.on_text_change(a, tw, key)
-            )
-            prompt_text_flux.bind("<FocusIn>",
-                lambda e, tw=prompt_text_flux, label="Flux", a=item, key="flux":
-                    self.on_text_field_focus(tw, label, a, key)
-            )
-
-            # Video prompt - neutral dark gray
-            prompt_text_video = tk.Text(content_frame, width=25, height=6, bg="#2d2d2d", fg="white", font=self.table_text_font)
-            prompt_text_video.insert("1.0", item["prompt_video_content"])
-            prompt_text_video.grid(row=0, column=5, sticky="nsew", padx=0, pady=1)
-            prompt_text_video.bind("<KeyRelease>",
-                lambda e, a=item, tw=prompt_text_video, key="video":
-                    self.on_text_change(a, tw, key)
-            )
-            prompt_text_video.bind("<FocusIn>",
-                lambda e, tw=prompt_text_video, label="Video", a=item, key="video":
-                    self.on_text_field_focus(tw, label, a, key)
-            )
-
-            # Video Wan22 prompt - muted purple tint
-            prompt_text_video_wan22 = tk.Text(content_frame, width=25, height=6, bg="#2d2a33", fg="white", font=self.table_text_font)
-            prompt_text_video_wan22.insert("1.0", item["prompt_video_wan22_content"])
-            prompt_text_video_wan22.grid(row=0, column=6, sticky="nsew", padx=0, pady=1)
-            prompt_text_video_wan22.bind("<KeyRelease>",
-                lambda e, a=item, tw=prompt_text_video_wan22, key="video_wan22":
-                    self.on_text_change(a, tw, key)
-            )
-            prompt_text_video_wan22.bind("<FocusIn>",
-                lambda e, tw=prompt_text_video_wan22, label="Video Wan22", a=item, key="video_wan22":
-                    self.on_text_field_focus(tw, label, a, key)
-            )
-
-            # Florence prompt - neutral dark gray
-            prompt_text_florence = tk.Text(content_frame, width=25, height=6, bg="#2d2d2d", fg="white", font=self.table_text_font)
-            prompt_text_florence.insert("1.0", item["prompt_florence_content"])
-            prompt_text_florence.grid(row=0, column=7, sticky="nsew", padx=0, pady=1)
-            prompt_text_florence.bind("<KeyRelease>",
-                lambda e, a=item, tw=prompt_text_florence, key="florence":
-                    self.on_text_change(a, tw, key)
-            )
-            prompt_text_florence.bind("<FocusIn>",
-                lambda e, tw=prompt_text_florence, label="Florence", a=item, key="florence":
-                    self.on_text_field_focus(tw, label, a, key)
-            )
+            # Create prompt text widgets from config
+            for col_idx, (md_key, display_label, bg_color) in enumerate(self.PROMPT_WIDGET_CONFIG):
+                _filename, content_key, _path_key = self.PROMPT_TYPES[md_key]
+                tw = tk.Text(content_frame, width=25, height=6, bg=bg_color, fg="white", font=self.table_text_font)
+                tw.insert("1.0", item[content_key])
+                tw.grid(row=0, column=col_idx, sticky="nsew", padx=0, pady=1)
+                tw.bind("<KeyRelease>",
+                    lambda e, a=item, t=tw, k=md_key: self.on_text_change(a, t, k)
+                )
+                tw.bind("<FocusIn>",
+                    lambda e, t=tw, lbl=display_label, a=item, k=md_key:
+                        self.on_text_field_focus(t, lbl, a, k)
+                )
 
         self.items_frame.update_idletasks()
         self.canvas.config(scrollregion=self.canvas.bbox("all"))
@@ -1140,34 +967,13 @@ class ItemDataEntryUI(tk.Tk):
     def on_text_change(self, item, text_widget, md_key):
         """
         Handle changes in the text widgets and save automatically.
-        md_key is one of: 'sdxl_pos', 'sdxl_neg', 'sd15_pos', 'sd15_neg', 'flux', 'video', 'florence'.
+        md_key is one of: 'sdxl_pos', 'sdxl_neg', 'sd15_pos', 'sd15_neg', 'flux', 'video', 'video_wan22', 'florence'.
         """
         new_content = text_widget.get("1.0", tk.END).rstrip("\n")
 
-        if md_key == "sdxl_pos":
-            item["prompt_sdxl_content"] = new_content
-            file_path = item["prompt_sdxl_path"]
-        elif md_key == "sdxl_neg":
-            item["prompt_sdxl_neg_content"] = new_content
-            file_path = item["prompt_sdxl_neg_path"]
-        elif md_key == "sd15_pos":
-            item["prompt_sd15_content"] = new_content
-            file_path = item["prompt_sd15_path"]
-        elif md_key == "sd15_neg":
-            item["prompt_sd15_neg_content"] = new_content
-            file_path = item["prompt_sd15_neg_path"]
-        elif md_key == "flux":
-            item["prompt_flux_content"] = new_content
-            file_path = item["prompt_flux_path"]
-        elif md_key == "video":
-            item["prompt_video_content"] = new_content
-            file_path = item["prompt_video_path"]
-        elif md_key == "video_wan22":
-            item["prompt_video_wan22_content"] = new_content
-            file_path = item["prompt_video_wan22_path"]
-        elif md_key == "florence":
-            item["prompt_florence_content"] = new_content
-            file_path = item["prompt_florence_path"]
+        _filename, content_key, path_key = self.PROMPT_TYPES[md_key]
+        item[content_key] = new_content
+        file_path = item[path_key]
 
         # Ensure the directory structure exists
         directory = os.path.dirname(file_path)
@@ -1182,7 +988,6 @@ class ItemDataEntryUI(tk.Tk):
         """Handle when a text field gains focus"""
         # Update active field tracking
         self.active_text_widget = text_widget
-        self.active_text_label = label_text
         self.active_item = item
         self.active_md_key = md_key
 
@@ -1218,7 +1023,7 @@ class ItemDataEntryUI(tk.Tk):
         menu = self.copy_to_menu["menu"]
         menu.delete(0, "end")
         for label, key in available:
-            menu.add_command(label=label, command=lambda l=label: self.copy_to_var.set(l))
+            menu.add_command(label=label, command=lambda lbl=label: self.copy_to_var.set(lbl))
         if available:
             self.copy_to_var.set(available[0][0])
             self.copy_to_menu.pack(side=tk.LEFT, padx=(0, 5))
@@ -1256,18 +1061,8 @@ class ItemDataEntryUI(tk.Tk):
         # Remove <lora:...> tags
         content = re.sub(r"<lora:[^>]+>", "", content, flags=re.IGNORECASE)
         # Do NOT normalize whitespace or strip; preserve all original newlines and spacing
-        # Map key to item field and file path
-        field_map = {
-            "sdxl_pos": ("prompt_sdxl_content", "prompt_sdxl_path"),
-            "sdxl_neg": ("prompt_sdxl_neg_content", "prompt_sdxl_neg_path"),
-            "sd15_pos": ("prompt_sd15_content", "prompt_sd15_path"),
-            "sd15_neg": ("prompt_sd15_neg_content", "prompt_sd15_neg_path"),
-            "flux": ("prompt_flux_content", "prompt_flux_path"),
-            "video": ("prompt_video_content", "prompt_video_path"),
-            "video_wan22": ("prompt_video_wan22_content", "prompt_video_wan22_path"),
-            "florence": ("prompt_florence_content", "prompt_florence_path"),
-        }
-        field_name, file_path_name = field_map[target_key]
+        # Map key to item field and file path via PROMPT_TYPES
+        _filename, field_name, file_path_name = self.PROMPT_TYPES[target_key]
         # Update item data
         self.active_item[field_name] = content
         file_path = self.active_item[file_path_name]
@@ -1290,7 +1085,7 @@ class ItemDataEntryUI(tk.Tk):
                             # Find the prompt text widgets
                             if isinstance(content_frame, ttk.Frame):
                                 text_widgets = content_frame.winfo_children()
-                                key_order = ["sdxl_pos", "sdxl_neg", "sd15_pos", "sd15_neg", "flux", "video", "video_wan22", "florence"]
+                                key_order = [k for k, _, _ in self.PROMPT_WIDGET_CONFIG]
                                 for idx, key in enumerate(key_order):
                                     if key == target_key:
                                         try:
@@ -1325,7 +1120,7 @@ class ItemDataEntryUI(tk.Tk):
         self.on_active_text_change(None)
 
 def main():
-    default_folder = r"/path/to/your/project"
+    default_folder = ""
     app = ItemDataEntryUI(default_folder)
     app.mainloop()
 

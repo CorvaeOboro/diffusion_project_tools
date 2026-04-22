@@ -10,6 +10,8 @@ by default all actioned files are stored to BACKUP folder
 
 this uses a local offline vosk model for speech recognition 
 https://alphacephei.com/vosk/models  vosk-model-en-us-0.42-gigaspeech
+VERSION::20260322
+STATUS::working
 """
 #//==============================================================================================================
 from vosk import Model, KaldiRecognizer # speech recognition works offline 
@@ -17,29 +19,26 @@ from vosk import Model, KaldiRecognizer # speech recognition works offline
 # import speech_recognition as sr  # removed , no longer using , doesnt work offline
 
 import pyautogui
-from threading import Thread
+from threading import Thread, Lock
 from datetime import datetime
+from collections import defaultdict
 import sys
 import os
 import shutil
 from pathlib import Path
+from typing import Optional, List, Dict, Any
 
 import win32com.client # GET SELECTED FILES FROM WINDOWS EXPLORER 
 import win32gui
-from ctypes.wintypes import HWND, LPARAM
 
 import tkinter as tk # ui
-from tkinter import ttk  # Import ttk module
-from tkinter import scrolledtext # ui
-from tkinter import filedialog # ui
-from tkinter import scrolledtext, filedialog, Listbox # ui
+from tkinter import ttk, scrolledtext, filedialog, Listbox
 import csv # csv to json
 import json # json stores the actions data
 import Levenshtein  # For calculating string similarity
 import queue  # For audio level monitoring
 import sounddevice as sd  # For capturing audio
 import numpy as np  # For audio processing
-from threading import Lock
 import pyttsx3  # For computer-generated voice feedback
 import webbrowser  # For opening URLs
 
@@ -49,27 +48,25 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 JSON_DATA = os.path.join(SCRIPT_DIR, 'voice_action_organizer.json')
 recognition_timeout = 3  # Default timeout in seconds
 MATCH_THRESHOLD = 0.7  # Minimum similarity score to consider a match
-AUDIO_LEVELS = queue.Queue(maxsize=10)  # Queue to hold recent audio levels
+AUDIO_LEVELS: queue.Queue = queue.Queue(maxsize=10)  # Queue to hold recent audio levels
 BACKUP_FOLDERPATH = "C:/BACKUP/"
-recognized_text_global = "" # Initialize
-actions = []  # Initialize actions as a global variable
+actions: List[Dict[str, Any]] = []  # Initialize actions as a global variable
 FONT_NAME = "Arial"
-FONT_SIZE = 10
 
 #//==============================================================================================================
-# Load the offline Vosk model for speech recognition
-model_path = "./vosk-model-en-us-0.42-gigaspeech"  # Replace this with the path to your Vosk model directory
-if not os.path.exists(model_path):
-    print("Please download the model from https://alphacephei.com/vosk/models  vosk-model-en-us-0.42-gigaspeech into local folder with same name. more information on their github https://github.com/alphacep/vosk-api")
-    sys.exit(1)
-model = Model(model_path)
+# Vosk model lazy loading — deferred to first use to allow importing without model present
+DEFAULT_MODEL_PATH = "./vosk-model-en-us-0.42-gigaspeech"
+_vosk_model = None
 
-# Function to recognize speech
-def recognize_speech(recognizer, audio):
-    if recognizer.AcceptWaveform(audio):
-        result = json.loads(recognizer.Result())
-        return result.get("text", "")
-    return ""
+def get_vosk_model(model_path: Optional[str] = None):
+    global _vosk_model
+    if _vosk_model is None:
+        path = model_path or DEFAULT_MODEL_PATH
+        if not os.path.exists(path):
+            print("Please download the model from https://alphacephei.com/vosk/models  vosk-model-en-us-0.42-gigaspeech into local folder with same name. more information on their github https://github.com/alphacep/vosk-api")
+            return None
+        _vosk_model = Model(path)
+    return _vosk_model
 
 # JSON {#4ca,74}  ========================
 # EXAMPLE JSON
@@ -99,7 +96,7 @@ def create_example_json(json_file):
         }
     ]
 
-    with open(json_file, 'w') as file:
+    with open(json_file, 'w', encoding='utf-8') as file:
         json.dump(example_data, file, indent=4)
 
 def str_to_bool(value):
@@ -113,7 +110,7 @@ def csv_to_json_ui():
         return  # User canceled the file selection
 
     new_actions = []
-    with open(csv_filepath, mode='r') as file:
+    with open(csv_filepath, mode='r', encoding='utf-8') as file:
         csv_reader = csv.DictReader(file)
         for row in csv_reader:
             json_action = {
@@ -136,7 +133,7 @@ def csv_to_json_ui():
             append_to_json(new_actions, JSON_DATA)
             print(f"Appended {len(new_actions)} actions to existing JSON: {JSON_DATA}")
         else:
-            with open(JSON_DATA, 'w') as file:
+            with open(JSON_DATA, 'w', encoding='utf-8') as file:
                 json.dump(new_actions, file, indent=4)
             print(f"Created new JSON with {len(new_actions)} actions: {JSON_DATA}")
     except Exception as e:
@@ -146,20 +143,16 @@ def csv_to_json_ui():
 def log_csv_to_json_conversion(csv_row, json_action):
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
     log_message = f"{timestamp} - CSV Row: {csv_row} converted to JSON action: {json_action}\n"
-    with open("conversion_log.txt", "a") as log_file:
+    with open("conversion_log.txt", "a", encoding='utf-8') as log_file:
         log_file.write(log_message)
 
 def append_to_json(new_actions, json_file):
     existing_actions = load_actions(json_file)
     updated_actions = existing_actions + new_actions
-    with open(json_file, 'w') as file:
+    with open(json_file, 'w', encoding='utf-8') as file:
         json.dump(updated_actions, file, indent=4)
 
 # WINDOWS EXPLORER {#25d,38} ========================================
-def window_enumeration_handler(hwnd, top_windows):
-    # enumerate window titles to find the full path
-    top_windows.append((hwnd, win32gui.GetWindowText(hwnd)))
-
 def get_foreground_explorer_path():
     # get the full path of the foreground Explorer window
     shell = win32com.client.Dispatch("Shell.Application")
@@ -293,10 +286,14 @@ def archive_selected_files_to_local_backup():
 
 # LISTEN {#eee,44} =============================================
 def listen_and_recognize():
-    recognizer = KaldiRecognizer(model, 16000)
+    vosk_model = get_vosk_model()
+    if vosk_model is None:
+        print("Vosk model not available. Speech recognition disabled.")
+        return
+    recognizer = KaldiRecognizer(vosk_model, 16000)
     recognition_lock = Lock()
 
-    def audio_callback(indata, frames, time, status):
+    def audio_callback(indata, _frames, _time, status):
         nonlocal recognizer
         if status:
             print(status, file=sys.stderr)
@@ -317,17 +314,6 @@ def listen_and_recognize():
         while True:
             sd.sleep(1000)
 
-def update_recognition_settings(): 
-    # UI Function to update recognition settings
-    global recognition_timeout
-    try:
-        new_timeout = float(recognition_timeout_entry.get())
-        recognition_timeout = new_timeout
-        status_label.config(text=f"Timeout updated to {recognition_timeout} seconds")
-    except ValueError:
-        status_label.config(text="Invalid input for timeout")
-
-
 def process_recognized_speech(text):
     # process recognized speech and trigger actions
     global actions
@@ -344,9 +330,8 @@ def process_recognized_speech(text):
             break
 
 # ACTIONS {#363,27} =============================
-
+# actions are hotkeys or move_files
 def execute_action(action):
-    # actions are hotkeys or move_files
     action_name = (action.get('name') or '').strip()
     if action.get('press_hotkey'):
         hotkey_str = (action.get('hotkey') or '').strip()
@@ -373,7 +358,7 @@ def execute_action(action):
     except Exception as e:
         print(f"TTS error: {e}")
 
-def load_actions(json_path: str = None):
+def load_actions(json_path: Optional[str] = None):
     # load actions from JSON file; if missing or invalid, return empty list and do not block UI
     global actions
     path = json_path if json_path is not None else JSON_DATA
@@ -381,7 +366,7 @@ def load_actions(json_path: str = None):
         if not os.path.exists(path):
             actions = []
             return actions
-        with open(path, 'r') as file:
+        with open(path, 'r', encoding='utf-8') as file:
             actions = json.load(file)
             # Ensure it's a list
             if not isinstance(actions, list):
@@ -415,21 +400,13 @@ def load_actions(json_path: str = None):
         actions = []
     return actions
 
-def match_action(recognized_text, actions):
-    for action in actions:
-        for word in action['phonetic_words']:
-            similarity = Levenshtein.ratio(recognized_text, word)
-            if similarity >= MATCH_THRESHOLD:
-                return action['enabled'], action['name'], similarity
-    return None, None, 0
-
 #//=======================================================================
 class StdoutRedirector(object):
     def __init__(self, text_widget):
         self.text_widget = text_widget
 
-    def write(self, str):
-        self.text_widget.insert(tk.END, str)
+    def write(self, text):
+        self.text_widget.insert(tk.END, text)
         self.text_widget.see(tk.END)  # Auto-scroll to the end
 
     def flush(self):
@@ -627,7 +604,6 @@ class AudioHotkeyOrganizerUI:
                 self.actions_listbox.insert(tk.END, action['name'])
         else:
             # Group by base folder (path_start)
-            from collections import defaultdict
             group_map = defaultdict(list)
             for action in self.actions:
                 group = action.get('path_start', '').strip()
@@ -705,6 +681,7 @@ class AudioHotkeyOrganizerUI:
             return
         group_mode = self.group_by_folder_var.get()
         if group_mode:
+            # Use robust mapping via unique id
             if not hasattr(self, '_action_listbox_map') or idx >= len(self._action_listbox_map):
                 return
             map_entry = self._action_listbox_map[idx]
@@ -717,18 +694,9 @@ class AudioHotkeyOrganizerUI:
             self._last_selected_action_idx = idx
             self.populate_action_editor(action)
 
-    def _on_listbox_click(self, event):
+    def _on_listbox_click(self, _event):
         # This is called only for true mouse clicks in the listbox
-        self._block_action_select = False
-        self.actions_listbox.after(1, lambda: setattr(self, '_block_action_select', False))
-
-    def update_label(self, event=None):
-        self.label.config(text=recognized_text_global)
-
-    def log_action(self, action_name):
-        timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        with open("action_log.txt", "a") as log_file:
-            log_file.write(f"{timestamp} - Executed action: {action_name}\n")
+        pass
 
     def update_match_threshold(self):
         global MATCH_THRESHOLD
@@ -813,7 +781,7 @@ class AudioHotkeyOrganizerUI:
                 data = []
                 if os.path.exists(JSON_DATA):
                     try:
-                        with open(JSON_DATA, 'r') as f:
+                        with open(JSON_DATA, 'r', encoding='utf-8') as f:
                             data = json.load(f)
                         if not isinstance(data, list):
                             print(f"Invalid JSON structure in {JSON_DATA}. Overwriting with a new list.")
@@ -821,7 +789,7 @@ class AudioHotkeyOrganizerUI:
                     except Exception as e:
                         print(f"Error reading existing JSON {JSON_DATA}: {e}. Overwriting with a new list.")
                 data.append(action)
-                with open(JSON_DATA, 'w') as f:
+                with open(JSON_DATA, 'w', encoding='utf-8') as f:
                     json.dump(data, f, indent=4)
                 self.actions = data
                 self.display_actions_ui()
@@ -880,10 +848,10 @@ class AudioHotkeyOrganizerUI:
             # Bind focus-in to keep selection
         self.action_editor_widgets = entries
         # Save button
-        save_btn = tk.Button(self.action_editor_frame, text="Save", command=lambda: self.save_edited_action(action), bg=self.DARK_BUTTON_BG, fg=self.DARK_BUTTON_FG)
+        save_btn = tk.Button(self.action_editor_frame, text="Save", command=self.save_edited_action, bg=self.DARK_BUTTON_BG, fg=self.DARK_BUTTON_FG)
         save_btn.grid(row=len(fields), column=0, columnspan=2, pady=8)
 
-    def save_edited_action(self, orig_action):
+    def save_edited_action(self):
         try:
             # Use the last selected index, not the current selection (which may be empty)
             idx = getattr(self, '_last_selected_action_idx', None)
@@ -933,7 +901,7 @@ class AudioHotkeyOrganizerUI:
             # Load, update, and save JSON (handle missing/non-list gracefully)
             if os.path.exists(JSON_DATA):
                 try:
-                    with open(JSON_DATA, 'r') as f:
+                    with open(JSON_DATA, 'r', encoding='utf-8') as f:
                         data = json.load(f)
                     if not isinstance(data, list):
                         print(f"Invalid JSON structure in {JSON_DATA}. Using current in-memory actions list.")
@@ -945,7 +913,7 @@ class AudioHotkeyOrganizerUI:
                 # File doesn't exist yet; create it from current actions
                 data = list(self.actions)
             data[orig_idx] = new_action
-            with open(JSON_DATA, 'w') as f:
+            with open(JSON_DATA, 'w', encoding='utf-8') as f:
                 json.dump(data, f, indent=4)
             # Reload actions
             self.actions = load_actions()

@@ -1,8 +1,17 @@
-# IMAGE TEXT PROMPT TOOLS - image metadata parser with tools to analyze, combine, balance, and simplify prompts
-# Drag an image into the working area, use "copy to work area" button to copy prompt, drag in another image and repeat
-# BALANCE: working area text is merged, duplicate prompts removed, prompt strength is balanced, duplicate LORAs removed
-# SIMPLIFY: removes all strength modifiers on prompt groups, removes group parentheses
-# LORA SCALE: relatively scale the strength of all LORAs to fit a maximum and multiply by adjustable scaler
+"""
+IMAGE TEXT PROMPT TOOLS
+Image metadata parser with tools to analyze, combine, balance, and simplify prompts.
+Drag an image into the working area, use "copy to work area" button to copy prompt,
+drag in another image and repeat.
+BALANCE: working area text is merged, duplicate prompts removed, prompt strength
+is balanced, duplicate LORAs removed.
+SIMPLIFY: removes all strength modifiers on prompt groups, removes group parentheses.
+LORA SCALE: relatively scale the strength of all LORAs to fit a maximum and multiply
+by adjustable scaler.
+
+VERSION::20260325
+STATUS::wip
+"""
 # =================================================================================
 
 # UI Libraries
@@ -11,7 +20,6 @@ from PyQt5.QtWidgets import (
     QPushButton, QMessageBox
 )
 from PyQt5.QtGui import QPixmap, QDragEnterEvent, QDropEvent
-from PyQt5.QtCore import Qt
 
 # Image Libraries
 from PIL import Image
@@ -21,14 +29,13 @@ from PIL.PngImagePlugin import PngInfo
 import sys
 import os
 import re
-from collections import defaultdict
 import pyperclip
 
 import qdarkstyle
 
 ERROR_LOG_FILE = "image_text_prompt_tools_error_log.txt"
-ROUNDING_DECIMAL_PLACE = 2
-REPLACE_UNDERSCORES = True
+ROUNDING_DECIMAL_PLACE = 2  # TODO: used by future balance_text_prompt implementation
+REPLACE_UNDERSCORES = True  # TODO: used by future balance_text_prompt implementation
 
 
 class MainWindow(QMainWindow):
@@ -409,12 +416,6 @@ class MainWindow(QMainWindow):
     def simplify_prompt(self, input_text):
         # Implement simplify logic
         return input_text  # Placeholder
-
-    # =======================================================================================
-    # Error Logging
-    def _write_error_log(self, message):
-        with open(ERROR_LOG_FILE, "a") as file:
-            file.write(message + "\n")
 
 
 # =======================================================================================

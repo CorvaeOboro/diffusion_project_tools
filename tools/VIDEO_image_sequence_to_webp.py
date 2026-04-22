@@ -4,10 +4,12 @@ VIDEO image sequence to animated webp converter
 drag drop images and specify delay per frame , export to an animated webp a higher quality looping gif 
 
 VERSION::20250913
+STATUS::working
 """
 
 import sys
 import os
+import re
 from typing import List
 
 import imageio
@@ -34,7 +36,6 @@ def natural_key(s: str):
     """Key function for natural file sorting (numbers in names).
     Example: img2 < img10 while still lexicographically reasonable.
     """
-    import re
     return [int(text) if text.isdigit() else text.lower() for text in re.split(r'(\d+)', s)]
 
 
@@ -433,7 +434,11 @@ class ImageSequenceToWebP(QWidget):
         self.progress_bar.setRange(0, len(self.image_paths))
         self.progress_bar.setValue(0)
 
-        self.show_status(f"Starting build: {len(self.image_paths)} frames → {out_path} | delay={delay_ms}ms quality={quality} lossless={lossless}", level="info")
+        self.show_status(
+            f"Starting build: {len(self.image_paths)} frames → {out_path}"
+            f" | delay={delay_ms}ms quality={quality} lossless={lossless}",
+            level="info",
+        )
         self.threadpool.start(worker)
 
     # ====================  Worker slots =============================

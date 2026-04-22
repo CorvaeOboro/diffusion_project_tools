@@ -5,6 +5,9 @@ Project scale review and ranking for diffusion projects
 Supports animated webp with temp preview 
 Set and Save Project settings
 
+VERSION::20260325
+STATUS::working
+
 TODO:
 - if the folder contains images that are vertical aspect ratio , then adjust the spacing . we dont really want to do this dynamiacally , instead we want to decide once on loading the folder , setting the spacing variable then . if a new folder is selected then the calculation occurs again .
 """
@@ -17,11 +20,13 @@ import shutil
 import subprocess
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QLabel, QVBoxLayout,
                              QWidget, QGridLayout, QScrollArea, QPushButton, QHBoxLayout,
-                             QLineEdit, QFileDialog, QCheckBox, QScrollBar, QFrame, QSizePolicy)
-from PyQt5.QtGui import QPixmap, QMouseEvent, QFontMetrics, QImage, QMovie, QColor
+                             QLineEdit, QFileDialog, QCheckBox, QFrame, QSizePolicy)
+from PyQt5.QtGui import QPixmap, QFontMetrics, QImage, QMovie, QColor
 from PyQt5.QtCore import (Qt, QThreadPool, QRunnable, pyqtSignal, QObject,
                           QSize, QEvent, QRect, QPoint, QTimer)
 import qdarkstyle
+
+VALID_IMAGE_EXTS = ('.jpg', '.jpeg', '.png', '.webp')
 
 # ===========================================================================================
 class WorkerSignals(QObject):
@@ -286,6 +291,25 @@ class MainWindow(QMainWindow):
         # Load initial CATEGORY buttons
         self.load_categories()
 
+    def _show_status(self, message, color="red", duration=3000):
+        label = QLabel(message)
+        label.setStyleSheet(f"color: {color};")
+        self.main_layout.addWidget(label)
+        QTimer.singleShot(duration, label.deleteLater)
+
+    def _resolve_item_path(self, item_name=None, with_gen=None):
+        """Build path: project_folder / current_category / [middle_folder /] [item_name] [/ gen]."""
+        path = os.path.join(self.project_folder, self.current_category)
+        if self.middle_folder:
+            path = os.path.join(path, self.middle_folder)
+        if item_name:
+            path = os.path.join(path, item_name)
+        if with_gen is None:
+            with_gen = self.use_gen_folder_checkbox.isChecked()
+        if with_gen:
+            path = os.path.join(path, 'gen')
+        return path
+
     # -----------------------------------------------------------------------
     # Folder & UI Setup
     # -----------------------------------------------------------------------
@@ -294,11 +318,7 @@ class MainWindow(QMainWindow):
         if os.path.exists(self.project_folder):
             self.load_categories()
         else:
-            # Replace QMessageBox with status label
-            status_label = QLabel("The specified PROJECT folder does not exist.")
-            status_label.setStyleSheet("color: red;")
-            self.main_layout.addWidget(status_label)
-            QTimer.singleShot(3000, status_label.deleteLater)
+            self._show_status("The specified PROJECT folder does not exist.")
 
     def middle_folder_changed(self):
         self.middle_folder = self.middle_folder_line_edit.text()
@@ -320,11 +340,7 @@ class MainWindow(QMainWindow):
             self.load_items(category_path)
             # If an item is currently selected, reload images
             if self.current_item:
-                if self.middle_folder:
-                    item_path = os.path.join(category_path, self.middle_folder, self.current_item)
-                else:
-                    item_path = os.path.join(category_path, self.current_item)
-                self.load_images(item_path)
+                self.load_images(self._resolve_item_path(self.current_item, with_gen=False))
 
     # -----------------------------------------------------------------------
     # Load Categories and Items
@@ -377,11 +393,7 @@ class MainWindow(QMainWindow):
             item_parent_path = category_path
 
         if not os.path.exists(item_parent_path):
-            # Replace QMessageBox with status label
-            status_label = QLabel(f"Item folder not found in {item_parent_path}")
-            status_label.setStyleSheet("color: red;")
-            self.main_layout.addWidget(status_label)
-            QTimer.singleShot(3000, status_label.deleteLater)
+            self._show_status(f"Item folder not found in {item_parent_path}")
             return
 
         items = [
@@ -401,22 +413,13 @@ class MainWindow(QMainWindow):
             self.item_buttons_dict[item] = button
 
             # Count images
-            if self.middle_folder:
-                item_path = os.path.join(category_path, self.middle_folder, item)
-            else:
-                item_path = os.path.join(category_path, item)
-
-            if self.use_gen_folder_checkbox.isChecked():
-                image_folder_path = os.path.join(item_path, 'gen')
-            else:
-                image_folder_path = item_path
+            image_folder_path = self._resolve_item_path(item)
 
             if os.path.exists(image_folder_path):
-                valid_exts = ('.jpg', '.jpeg', '.png', '.webp')
                 num_images = len([
                     f for f in os.listdir(image_folder_path)
                     if os.path.isfile(os.path.join(image_folder_path, f)) 
-                    and f.lower().endswith(valid_exts)
+                    and f.lower().endswith(VALID_IMAGE_EXTS)
                 ])
             else:
                 num_images = 0
@@ -429,12 +432,7 @@ class MainWindow(QMainWindow):
         button = self.sender()
         item_name = button.text()
         self.current_item = item_name
-        category_path = os.path.join(self.project_folder, self.current_category)
-        if self.middle_folder:
-            item_path = os.path.join(category_path, self.middle_folder, item_name)
-        else:
-            item_path = os.path.join(category_path, item_name)
-        self.load_images(item_path)
+        self.load_images(self._resolve_item_path(item_name, with_gen=False))
 
     # -----------------------------------------------------------------------
     # Open Current Folder
@@ -444,20 +442,14 @@ class MainWindow(QMainWindow):
         Opens file explorer to the current folder being viewed.
         """
         if not self.folder_path or not os.path.exists(self.folder_path):
-            status_label = QLabel("No folder is currently being viewed")
-            status_label.setStyleSheet("color: orange;")
-            self.main_layout.addWidget(status_label)
-            QTimer.singleShot(3000, status_label.deleteLater)
+            self._show_status("No folder is currently being viewed", color="orange")
             return
         
         try:
             # Windows: Use explorer.exe to open the folder
             subprocess.run(['explorer', os.path.normpath(self.folder_path)])
         except Exception as e:
-            status_label = QLabel(f"Error opening folder: {str(e)}")
-            status_label.setStyleSheet("color: red;")
-            self.main_layout.addWidget(status_label)
-            QTimer.singleShot(3000, status_label.deleteLater)
+            self._show_status(f"Error opening folder: {str(e)}")
 
     # -----------------------------------------------------------------------
     # Toggle 01 Mode
@@ -473,12 +465,7 @@ class MainWindow(QMainWindow):
         
         # Reload current images if an item is selected
         if self.current_item and self.current_category:
-            category_path = os.path.join(self.project_folder, self.current_category)
-            if self.middle_folder:
-                item_path = os.path.join(category_path, self.middle_folder, self.current_item)
-            else:
-                item_path = os.path.join(category_path, self.current_item)
-            self.load_images(item_path)
+            self.load_images(self._resolve_item_path(self.current_item, with_gen=False))
 
     # -----------------------------------------------------------------------
     # Load & Display Images
@@ -488,11 +475,7 @@ class MainWindow(QMainWindow):
         if self.use_gen_folder_checkbox.isChecked():
             image_folder_path = os.path.join(item_path, 'gen')
             if not os.path.exists(image_folder_path):
-                # Replace QMessageBox with status label
-                status_label = QLabel(f"'gen' folder not found in {item_path}")
-                status_label.setStyleSheet("color: red;")
-                self.main_layout.addWidget(status_label)
-                QTimer.singleShot(3000, status_label.deleteLater)
+                self._show_status(f"'gen' folder not found in {item_path}")
                 return
         else:
             image_folder_path = item_path
@@ -504,19 +487,13 @@ class MainWindow(QMainWindow):
                 image_folder_path = subfolder_01_path
             else:
                 # Show message that 01 folder doesn't exist
-                status_label = QLabel(f"'01' subfolder not found in {image_folder_path}")
-                status_label.setStyleSheet("color: orange;")
-                self.main_layout.addWidget(status_label)
-                QTimer.singleShot(3000, status_label.deleteLater)
-                # Continue with the main folder instead of returning
-                pass
+                self._show_status(f"'01' subfolder not found in {image_folder_path}", color="orange")
 
         self.folder_path = image_folder_path
-        valid_exts = ('.jpg', '.jpeg', '.png', '.webp')
         self.images = [
             os.path.join(self.folder_path, file)
             for file in os.listdir(image_folder_path)
-            if file.lower().endswith(valid_exts) and os.path.isfile(os.path.join(image_folder_path, file))
+            if file.lower().endswith(VALID_IMAGE_EXTS) and os.path.isfile(os.path.join(image_folder_path, file))
         ]
         self.display_images_async()
 
@@ -532,11 +509,8 @@ class MainWindow(QMainWindow):
         self.webp_movies.clear()
         self.animated_temp_map = {}  # orig_path -> temp_path
 
-        # Create/ensure temp dir exists
-        if hasattr(self, 'folder_path') and self.folder_path:
-            temp_dir = os.path.join(self.folder_path, 'temp_anim')
-        else:
-            temp_dir = os.path.join(tempfile.gettempdir(), 'image_review_temp_anim')
+        # Create/ensure temp dir exists (always use system temp, never project folder)
+        temp_dir = os.path.join(tempfile.gettempdir(), 'image_review_temp_anim')
         os.makedirs(temp_dir, exist_ok=True)
         self.temp_dir = temp_dir
 
@@ -758,7 +732,7 @@ class MainWindow(QMainWindow):
         new_path = os.path.join(subfolder_path, image_name)
 
         try:
-            os.rename(image_path, new_path)
+            shutil.move(image_path, new_path)
             self.images.remove(image_path)
 
             # 3) Remove the label from the grid layout **and** from self.image_labels
@@ -804,23 +778,13 @@ class MainWindow(QMainWindow):
     def update_item_button_color(self, item_name):
         button = self.item_buttons_dict.get(item_name)
         if button:
-            category_path = os.path.join(self.project_folder, self.current_category)
-            if self.middle_folder:
-                item_path = os.path.join(category_path, self.middle_folder, item_name)
-            else:
-                item_path = os.path.join(category_path, item_name)
-
-            if self.use_gen_folder_checkbox.isChecked():
-                image_folder_path = os.path.join(item_path, 'gen')
-            else:
-                image_folder_path = item_path
+            image_folder_path = self._resolve_item_path(item_name)
 
             if os.path.exists(image_folder_path):
-                valid_exts = ('.jpg', '.jpeg', '.png', '.webp')
                 num_images = len([
                     f for f in os.listdir(image_folder_path)
                     if os.path.isfile(os.path.join(image_folder_path, f))
-                    and f.lower().endswith(valid_exts)
+                    and f.lower().endswith(VALID_IMAGE_EXTS)
                 ])
             else:
                 num_images = 0
@@ -903,17 +867,21 @@ class MainWindow(QMainWindow):
             return 1.0
 
     def resizeEvent(self, event):
-        self.adjust_sizes()
         super().resizeEvent(event)
-        self.update_visible_movies()  # re-check which WebPs are in view
+        if not hasattr(self, '_resize_timer'):
+            self._resize_timer = QTimer()
+            self._resize_timer.setSingleShot(True)
+            self._resize_timer.timeout.connect(self._do_resize)
+        self._resize_timer.start(200)  # 200ms debounce
+
+    def _do_resize(self):
+        self.adjust_sizes()
+        self.update_visible_movies()
 
     def save_current_settings(self):
         project_name = self.project_name_input.text().strip()
         if not project_name:
-            status_label = QLabel("Please enter a project name")
-            status_label.setStyleSheet("color: red;")
-            self.main_layout.addWidget(status_label)
-            QTimer.singleShot(3000, status_label.deleteLater)
+            self._show_status("Please enter a project name")
             return
 
         settings = {
@@ -930,7 +898,7 @@ class MainWindow(QMainWindow):
         try:
             # Load existing settings
             if os.path.exists(self.settings_file):
-                with open(self.settings_file, 'r') as f:
+                with open(self.settings_file, 'r', encoding='utf-8') as f:
                     all_settings = json.load(f)
             else:
                 all_settings = {}
@@ -939,23 +907,16 @@ class MainWindow(QMainWindow):
             all_settings[project_name] = settings
 
             # Save back to file
-            with open(self.settings_file, 'w') as f:
+            with open(self.settings_file, 'w', encoding='utf-8') as f:
                 json.dump(all_settings, f, indent=4)
 
             # Refresh project buttons
             self.load_project_buttons()
 
-            # Show success message
-            status_label = QLabel(f"Settings saved as '{project_name}'")
-            status_label.setStyleSheet("color: green;")
-            self.main_layout.addWidget(status_label)
-            QTimer.singleShot(3000, status_label.deleteLater)
+            self._show_status(f"Settings saved as '{project_name}'", color="green")
 
         except Exception as e:
-            status_label = QLabel(f"Error saving settings: {str(e)}")
-            status_label.setStyleSheet("color: red;")
-            self.main_layout.addWidget(status_label)
-            QTimer.singleShot(3000, status_label.deleteLater)
+            self._show_status(f"Error saving settings: {str(e)}")
 
     def load_project_buttons(self):
         # Clear existing buttons
@@ -971,7 +932,7 @@ class MainWindow(QMainWindow):
 
         try:
             if os.path.exists(self.settings_file):
-                with open(self.settings_file, 'r') as f:
+                with open(self.settings_file, 'r', encoding='utf-8') as f:
                     all_settings = json.load(f)
                 
                 for project_name in all_settings:
@@ -994,7 +955,7 @@ class MainWindow(QMainWindow):
 
     def load_project_settings(self, project_name):
         try:
-            with open(self.settings_file, 'r') as f:
+            with open(self.settings_file, 'r', encoding='utf-8') as f:
                 all_settings = json.load(f)
             
             if project_name in all_settings:
@@ -1019,22 +980,21 @@ class MainWindow(QMainWindow):
                 # Reload UI
                 self.load_categories()
                 
-                # Show success message
-                status_label = QLabel(f"Loaded settings from '{project_name}'")
-                status_label.setStyleSheet("color: green;")
-                self.main_layout.addWidget(status_label)
-                QTimer.singleShot(3000, status_label.deleteLater)
+                self._show_status(f"Loaded settings from '{project_name}'", color="green")
 
         except Exception as e:
-            status_label = QLabel(f"Error loading settings: {str(e)}")
-            status_label.setStyleSheet("color: red;")
-            self.main_layout.addWidget(status_label)
-            QTimer.singleShot(3000, status_label.deleteLater)
+            self._show_status(f"Error loading settings: {str(e)}")
+
+    def closeEvent(self, event):
+        """Clean up temp files on exit."""
+        if hasattr(self, 'temp_dir') and os.path.exists(self.temp_dir):
+            shutil.rmtree(self.temp_dir, ignore_errors=True)
+        super().closeEvent(event)
 
 # ===========================================================================================
 if __name__ == '__main__':
     app = QApplication(sys.argv)
+    app.setStyleSheet(qdarkstyle.load_stylesheet_pyqt5())
     window = MainWindow()
     window.show()
-    app.setStyleSheet(qdarkstyle.load_stylesheet_pyqt5())
     app.exec_()
