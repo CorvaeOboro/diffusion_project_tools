@@ -29,7 +29,7 @@ PIPELINE & CLASS BREAKDOWN
 2. AdjustmentLayer (class, subclass of Layer)
    - Represents a non-destructive adjustment layer (e.g., hue shift).
    - Adds attributes for hue targeting and shifting.
-   - Critical function: update_adjustment() — applies hue shift to regions within a target hue range.
+   - Critical function: update_adjustment() - applies hue shift to regions within a target hue range.
 
 3. LayeredImageProject (class)
    - Manages the list of layers and project-level operations.
@@ -60,7 +60,7 @@ PIPELINE & CLASS BREAKDOWN
 
 PIPELINE FLOW
 ======================
-- User loads or drags images → Layer objects are created and managed by LayeredImageProject.
+- User loads or drags images -> Layer objects are created and managed by LayeredImageProject.
 - LayerListWidget displays and lets user reorder/select/toggle layers.
 - CanvasView composites all visible layers (LayeredImage_composite_layers), displays result, and supports painting/mask editing.
 - LayeredImageEditor orchestrates all UI, connects signals, and manages project state.
@@ -92,7 +92,8 @@ from PyQt5.QtCore import Qt, QByteArray, QRectF
 
 DEBUG = False  # Set True to enable verbose debug prints
 
-#//==================================================================
+#region COREDATA
+# Layer data model classes (no Qt UI logic, pure data containers).
 
 class Layer:
     def __init__(self, Layer_name, Layer_image=None, Layer_filepath=None):
@@ -161,6 +162,79 @@ class AdjustmentLayer(Layer):
             QImage.Format_RGBA8888
         ).copy()
 
+#endregion
+#region CORECOMP
+# Image compositing pipeline — flattens all visible layers into one QImage.
+
+def LayeredImage_composite_layers(project):
+    """
+    Composite all layers in a LayeredImageProject into a single QImage.
+    Output image and scene rect are always the base layer's size (project.LayeredImageProject_base_layer). All other layers are composited (with transforms) into this fixed-size image, clipped to the base.
+    """
+    base_layer = project.LayeredImageProject_base_layer
+    if base_layer is None or base_layer.Layer_image is None or base_layer.Layer_image.isNull():
+        if DEBUG: print('[DEBUG][CANVAS] No valid base layer for compositing.')
+        return None
+    base_width = base_layer.Layer_image.width()
+    base_height = base_layer.Layer_image.height()
+    result_img = QImage(base_width, base_height, QImage.Format_RGBA8888)
+    result_img.fill(Qt.transparent)
+    painter = QPainter(result_img)
+    # Draw all layers, from bottom (base) to top
+    drew_any = False
+    for layer in project.get_all_layers():
+        if not layer.Layer_visible or layer.Layer_image is None or layer.Layer_image.isNull():
+            continue
+        composed_img = layer.Layer_image.copy()
+        composed_t = QTransform()
+        cx = composed_img.width() / 2
+        cy = composed_img.height() / 2
+        composed_t.translate(cx, cy)
+        composed_t.rotate(layer.Layer_rotation)
+        composed_t.scale(layer.Layer_scale, layer.Layer_scale)
+        composed_t.translate(-cx, -cy)
+        offset = getattr(layer, 'Layer_offset', (0,0))
+        # Only apply rotation and scale to the transform
+        # Offset will be used as the draw position
+        if DEBUG:
+            print(f"[DEBUG][CANVAS] Drawing layer '{getattr(layer, 'Layer_name', '?')}' (id={id(layer)})")
+            print(f"    Offset used: {offset}")
+            print(f"    Layer_offset property: {getattr(layer, 'Layer_offset', None)}")
+            print(f"    Opacity: {getattr(layer, 'Layer_opacity', 1.0)}")
+            print(f"    Rotation: {getattr(layer, 'Layer_rotation', 0.0)}")
+            print(f"    Scale: {getattr(layer, 'Layer_scale', 1.0)}")
+            print(f"    QTransform matrix: {composed_t}")
+        # Transform mask too if present
+        if layer.Layer_mask is not None and not layer.Layer_mask.isNull():
+            mask_img = layer.Layer_mask.transformed(composed_t, Qt.SmoothTransformation)
+        else:
+            mask_img = None
+        transformed_img = composed_img.transformed(composed_t, Qt.SmoothTransformation)
+        if mask_img is not None:
+            transformed_img.setAlphaChannel(mask_img)
+        painter.setOpacity(getattr(layer, 'Layer_opacity', 1.0))
+        painter.drawImage(offset[0], offset[1], transformed_img)
+        if DEBUG: print(f"    [DRAW] At position ({offset[0]}, {offset[1]}) on base canvas")
+        painter.setOpacity(1.0)  # Reset for next layer
+        drew_any = True
+    painter.end()
+    # --- Validation: sample the FINAL composited image (not intermediate state) ---
+    if DEBUG:
+        sample_points = [(0,0), (int(base_width/2), int(base_height/2)), (base_width-1, base_height-1)]
+        for (sx, sy) in sample_points:
+            if 0 <= sx < result_img.width() and 0 <= sy < result_img.height():
+                rgba = result_img.pixelColor(sx, sy).getRgb()
+                print(f"    [VALIDATE] Pixel at ({sx},{sy}): RGBA={rgba}")
+    if not drew_any and base_layer.Layer_visible and base_layer.Layer_image is not None and not base_layer.Layer_image.isNull():
+        # Draw the base layer image directly if nothing else was drawn,
+        # but only if the base layer is actually visible.
+        result_img = base_layer.Layer_image.copy()
+    return result_img
+
+#endregion
+#region COREPROJ
+# Project model: layer stack management, serialization, alignment.
+
 class LayeredImageProject:
     """
     Core image project logic: manages layers and all image processing.
@@ -171,19 +245,30 @@ class LayeredImageProject:
         self.LayeredImageProject_other_layers = []  # All non-base layers, in stacking order (bottom to top)
         if DEBUG: print('[DEBUG] LayeredImageProject.__init__: self.LayeredImageProject_other_layers initialized:', self.LayeredImageProject_other_layers)
 
+    #region LAYEROPS
+
     def LayeredImageProject_add_layer(self, img, name, filepath=None):
         if DEBUG: print('[DEBUG] LayeredImageProject.add_layer called. img:', img, 'name:', name, 'filepath:', filepath)
         if DEBUG: print('[DEBUG] LayeredImageProject.add_layer before insert: base =', self.LayeredImageProject_base_layer, 'others =', self.LayeredImageProject_other_layers)
         if not name and filepath:
             name = os.path.basename(filepath)
-        elif filepath:
-            name = os.path.basename(filepath)
+        elif not name:
+            name = 'Layer'
         layer = Layer(name, img, Layer_filepath=filepath or name)
         if self.LayeredImageProject_base_layer is None:
             self.LayeredImageProject_base_layer = layer
         else:
             self.LayeredImageProject_other_layers.append(layer)
         if DEBUG: print('[DEBUG] LayeredImageProject.add_layer after insert: base =', self.LayeredImageProject_base_layer, 'others =', self.LayeredImageProject_other_layers)
+
+    def LayeredImageProject_add_adjustment_layer(self, adjustment_layer):
+        # Adjustment layers apply to everything below them, so they go on top
+        # of the stack (appended to other_layers). Requires a base layer to exist.
+        if self.LayeredImageProject_base_layer is None:
+            if DEBUG: print('[ERROR] Cannot add adjustment layer without a base layer!')
+            return
+        self.LayeredImageProject_other_layers.append(adjustment_layer)
+        if DEBUG: print('[DEBUG] LayeredImageProject.add_adjustment_layer: appended', adjustment_layer.Layer_name, 'others =', self.LayeredImageProject_other_layers)
 
     def LayeredImageProject_delete_layer(self, idx):
         # idx is in the combined stack: 0 = base, 1 = first above base, ...
@@ -211,6 +296,8 @@ class LayeredImageProject:
         else:
             return []
 
+    #endregion
+    #region SERIAL
 
     def LayeredImageProject_save_project(self, fname):
         data = []
@@ -264,6 +351,9 @@ class LayeredImageProject:
         if base:
             base.save(fname, 'PNG')
 
+    #endregion
+    #region ALIGN
+
     def LayeredImageProject_snap_to_underlying_layer(self, layer_index_to_align):
         if layer_index_to_align < 1 or layer_index_to_align >= len(self.get_all_layers()):
             return
@@ -274,7 +364,8 @@ class LayeredImageProject:
         def convert_qimage_to_grayscale_numpy_array(qimage_input):
             qimage_grayscale = qimage_input.convertToFormat(QImage.Format_Grayscale8)
             qimage_pointer = qimage_grayscale.bits()
-            grayscale_numpy_array = np.array(qimage_pointer).reshape((qimage_grayscale.height(), qimage_grayscale.width()))
+            qimage_pointer.setsize(qimage_grayscale.byteCount())
+            grayscale_numpy_array = np.frombuffer(qimage_pointer, np.uint8).reshape((qimage_grayscale.height(), qimage_grayscale.width()))
             return grayscale_numpy_array.copy()
         top_layer_grayscale_numpy_array = convert_qimage_to_grayscale_numpy_array(top_layer.Layer_image)
         base_layer_grayscale_numpy_array = convert_qimage_to_grayscale_numpy_array(base_layer.Layer_image)
@@ -303,7 +394,9 @@ class LayeredImageProject:
         top_layer_height, top_layer_width = top_layer_grayscale_numpy_array.shape
         scaled_top_layer_width, scaled_top_layer_height = int(top_layer_width * best_scale_factor), int(top_layer_height * best_scale_factor)
         top_layer_rgba_qimage = top_layer.Layer_image.convertToFormat(QImage.Format_RGBA8888)
-        top_layer_rgba_numpy_array = np.array(top_layer_rgba_qimage.bits()).reshape((top_layer_rgba_qimage.height(), top_layer_rgba_qimage.width(), 4)).copy()
+        top_layer_rgba_ptr = top_layer_rgba_qimage.bits()
+        top_layer_rgba_ptr.setsize(top_layer_rgba_qimage.byteCount())
+        top_layer_rgba_numpy_array = np.frombuffer(top_layer_rgba_ptr, np.uint8).reshape((top_layer_rgba_qimage.height(), top_layer_rgba_qimage.width(), 4)).copy()
         top_layer_rgba_numpy_array = cv2.resize(top_layer_rgba_numpy_array, (scaled_top_layer_width, scaled_top_layer_height), interpolation=cv2.INTER_LINEAR)
         base_layer_height, base_layer_width = base_layer_grayscale_numpy_array.shape
         output_aligned_rgba_numpy_array = np.zeros((base_layer_height, base_layer_width, 4), dtype=np.uint8)
@@ -313,6 +406,11 @@ class LayeredImageProject:
         output_aligned_rgba_numpy_array[best_aligned_top:aligned_bottom, best_aligned_left:aligned_right] = aligned_rgba_crop_numpy_array
         aligned_output_qimage = QImage(output_aligned_rgba_numpy_array.data, base_layer_width, base_layer_height, 4*base_layer_width, QImage.Format_RGBA8888).copy()
         top_layer.Layer_image = aligned_output_qimage
+
+    #endregion
+#endregion
+#region UILIST
+# Layer stack list widget — selection, visibility toggle, drag reorder.
 
 class LayerListWidget(QListWidget):
     def __init__(self, editor, LayerListWidget_parent=None):
@@ -387,69 +485,9 @@ class LayerListWidget(QListWidget):
         self.editor.LayeredImageEditor_project.LayeredImageProject_reorder_layers(new_order)
         self.refresh_layer_list()
 
-def LayeredImage_composite_layers(project):
-    """
-    Composite a list of Layer objects into a single QImage.
-    Output image and scene rect are always the base layer's size (project.LayeredImageProject_base_layer). All other layers are composited (with transforms) into this fixed-size image, clipped to the base.
-    """
-    base_layer = project.LayeredImageProject_base_layer
-    if base_layer is None or base_layer.Layer_image is None or base_layer.Layer_image.isNull():
-        if DEBUG: print('[DEBUG][CANVAS] No valid base layer for compositing.')
-        return None
-    base_width = base_layer.Layer_image.width()
-    base_height = base_layer.Layer_image.height()
-    result_img = QImage(base_width, base_height, QImage.Format_RGBA8888)
-    result_img.fill(Qt.transparent)
-    painter = QPainter(result_img)
-    # Draw all layers, from bottom (base) to top
-    drew_any = False
-    for layer in project.get_all_layers():
-        if not layer.Layer_visible or layer.Layer_image is None or layer.Layer_image.isNull():
-            continue
-        composed_img = layer.Layer_image.copy()
-        composed_t = QTransform()
-        cx = composed_img.width() / 2
-        cy = composed_img.height() / 2
-        composed_t.translate(cx, cy)
-        composed_t.rotate(layer.Layer_rotation)
-        composed_t.scale(layer.Layer_scale, layer.Layer_scale)
-        composed_t.translate(-cx, -cy)
-        offset = getattr(layer, 'Layer_offset', (0,0))
-        # Only apply rotation and scale to the transform
-        # Offset will be used as the draw position
-        if DEBUG:
-            print(f"[DEBUG][CANVAS] Drawing layer '{getattr(layer, 'Layer_name', '?')}' (id={id(layer)})")
-            print(f"    Offset used: {offset}")
-            print(f"    Layer_offset property: {getattr(layer, 'Layer_offset', None)}")
-            print(f"    Opacity: {getattr(layer, 'Layer_opacity', 1.0)}")
-            print(f"    Rotation: {getattr(layer, 'Layer_rotation', 0.0)}")
-            print(f"    Scale: {getattr(layer, 'Layer_scale', 1.0)}")
-            print(f"    QTransform matrix: {composed_t}")
-        # Transform mask too if present
-        if layer.Layer_mask is not None and not layer.Layer_mask.isNull():
-            mask_img = layer.Layer_mask.transformed(composed_t, Qt.SmoothTransformation)
-        else:
-            mask_img = None
-        transformed_img = composed_img.transformed(composed_t, Qt.SmoothTransformation)
-        if mask_img is not None:
-            transformed_img.setAlphaChannel(mask_img)
-        painter.setOpacity(getattr(layer, 'Layer_opacity', 1.0))
-        painter.drawImage(offset[0], offset[1], transformed_img)
-        if DEBUG: print(f"    [DRAW] At position ({offset[0]}, {offset[1]}) on base canvas")
-        painter.setOpacity(1.0)  # Reset for next layer
-        drew_any = True
-        # --- Validation: Sample composited image at several points ---
-        sample_points = [(0,0), (int(base_width/2), int(base_height/2)), (base_width-1, base_height-1)]
-        for (sx, sy) in sample_points:
-            if 0 <= sx < result_img.width() and 0 <= sy < result_img.height():
-                rgba = result_img.pixelColor(sx, sy).getRgb()
-                if DEBUG: print(f"    [VALIDATE] Pixel at ({sx},{sy}): RGBA={rgba}")
-    painter.end()
-    if not drew_any and base_layer.Layer_image is not None and not base_layer.Layer_image.isNull():
-        # Draw the base layer image directly if nothing else was drawn
-        result_img = base_layer.Layer_image.copy()
-    return result_img
-
+#endregion
+#region UICANVAS
+# Canvas view — compositing display, mask painting, eyedropper, drag-drop.
 
 class CanvasView(QGraphicsView):
     def __init__(self, editor, project=None, CanvasView_parent=None):
@@ -474,6 +512,8 @@ class CanvasView(QGraphicsView):
         self.setRenderHint(QPainter.SmoothPixmapTransform)
         self.setBackgroundBrush(Qt.black)
 
+    #region SETTERS
+
     def CanvasView_set_tools_properties_callback(self, callback):
         self.CanvasView_tools_properties_callback = callback
 
@@ -493,6 +533,9 @@ class CanvasView(QGraphicsView):
         self.CanvasView_brush_radius = radius
         if self.CanvasView_tools_properties_callback:
             self.CanvasView_tools_properties_callback(brush_color=self.CanvasView_brush_color, hover_color=self.CanvasView_last_hover_color, brush_size=self.CanvasView_brush_radius)
+
+    #endregion
+    #region INPUT
 
     def mouseMoveEvent(self, event: QMouseEvent):
         # Update hovered color
@@ -520,18 +563,35 @@ class CanvasView(QGraphicsView):
             if img and 0 <= x < img.width() and 0 <= y < img.height():
                 color = QColor(img.pixel(x, y)).getRgb()
                 # Call back to editor
-                if hasattr(self.parent(), 'on_canvas_color_picked'):
-                    self.parent().on_canvas_color_picked((x, y), color)
+                if hasattr(self.editor, 'LayeredImageEditor_on_canvas_color_picked'):
+                    self.editor.LayeredImageEditor_on_canvas_color_picked((x, y), color)
             self.CanvasView_eyedropper_mode = False
             return
         if self.CanvasView_mask_painting and self.CanvasView_active_layer_idx is not None:
             self.CanvasView_paint_mask(event.pos())
         super().mousePressEvent(event)
 
+    #endregion
+    #region RENDER
+
     def CanvasView_get_composited_image(self):
         if self.project and self.project.get_all_layers():
             return LayeredImage_composite_layers(self.project)
         return None
+
+    def CanvasView_show_diff_mask(self, diff_qimage):
+        # Display a single grayscale diff image on the canvas, sized to the
+        # base layer (mirrors the alpha-mask display branch in update_canvas).
+        self.CanvasView_scene.clear()
+        base_width, base_height = 512, 512
+        base_layer = self.project.LayeredImageProject_base_layer if self.project else None
+        if base_layer is not None and base_layer.Layer_image is not None and not base_layer.Layer_image.isNull():
+            base_width = base_layer.Layer_image.width()
+            base_height = base_layer.Layer_image.height()
+        if diff_qimage is not None and not diff_qimage.isNull():
+            pix = QPixmap.fromImage(diff_qimage)
+            self.CanvasView_scene.addPixmap(pix)
+        self.setSceneRect(QRectF(0, 0, base_width, base_height))
 
     def CanvasView_update_canvas(self):
         if DEBUG: print('[DEBUG] CanvasView.update_canvas called. self.project =', self.project)
@@ -594,6 +654,9 @@ class CanvasView(QGraphicsView):
         if DEBUG: print(f"[DEBUG][CANVAS] CanvasView_set_layers: project set to {project}, layers = {self.CanvasView_layers}")
         self.CanvasView_update_canvas()
 
+    #endregion
+    #region MASK
+
     def CanvasView_paint_mask(self, pos):
         idx = self.CanvasView_active_layer_idx
         if idx is None or idx < 0 or idx >= len(self.project.get_all_layers()):
@@ -611,6 +674,11 @@ class CanvasView(QGraphicsView):
         painter.drawEllipse(x-self.CanvasView_brush_radius//2, y-self.CanvasView_brush_radius//2, self.CanvasView_brush_radius, self.CanvasView_brush_radius)
         painter.end()
         self.CanvasView_update_canvas()
+
+    #endregion
+    #region BLEND
+    # NOTE: these static methods are currently unused (blend modes are not yet
+    # applied in LayeredImage_composite_layers). Kept for future wiring.
 
     @staticmethod
     def LayeredImage_blend_images_static(base, top, opacity=1.0, blend_mode='Normal'):
@@ -675,6 +743,9 @@ class CanvasView(QGraphicsView):
         img = QImage(arr.data, w, h, 4*w, QImage.Format_RGBA8888)
         return img.copy()
 
+    #endregion
+    #region DROP
+
     def dragEnterEvent(self, event: QDragEnterEvent):
         if event.mimeData().hasUrls():
             event.acceptProposedAction()
@@ -685,9 +756,103 @@ class CanvasView(QGraphicsView):
             img = QImage(path)
             if img.isNull():
                 continue
-            self.parent().add_image_layer(img, path)
+            self.editor.LayeredImageEditor_add_image_layer(img, path, image_layer_filepath=path)
+
+    #endregion
+#endregion
+#region UIPANELS
+# Toolbar and properties panels (defined before the main window that uses them).
+
+class LayerToolbarPanel(QWidget):
+    def __init__(self, parent_editor):
+        super().__init__()
+
+        btn_layout = QVBoxLayout()
+        btn_layout.setSpacing(4)
+        self.add_btn = QPushButton('Add Layer')
+        self.add_btn.clicked.connect(parent_editor.LayeredImageEditor_add_layer_dialog)
+        self.del_btn = QPushButton('Delete Layer')
+        self.del_btn.clicked.connect(parent_editor.LayeredImageEditor_delete_layer)
+        self.mask_btn = QPushButton('Paint Mask')
+        self.mask_btn.clicked.connect(parent_editor.LayeredImageEditor_toggle_mask_paint)
+        self.save_btn = QPushButton('Save Project')
+        self.save_btn.clicked.connect(parent_editor.LayeredImageEditor_save_project)
+        self.load_btn = QPushButton('Load Project')
+        self.load_btn.clicked.connect(parent_editor.LayeredImageEditor_load_project)
+        self.export_btn = QPushButton('Export Flattened PNG')
+        self.export_btn.clicked.connect(parent_editor.LayeredImageEditor_export_flattened_image)
+        self.snap_btn = QPushButton('Snap to Underlying Layer')
+        self.snap_btn.clicked.connect(parent_editor.LayeredImageEditor_snap_to_underlying_layer)
+        self.fit_btn = QPushButton('Fit Layer to Canvas')
+        self.fit_btn.clicked.connect(parent_editor.LayeredImageEditor_fit_layer_to_canvas)
+        self.diff_btn = QPushButton('Show Diff Mask')
+        self.diff_btn.clicked.connect(parent_editor.LayeredImageEditor_show_diff_mask)
+        btn_styles = {
+            self.add_btn: 'background-color: #3fa46a; color: white; font-weight: bold; border: 2px outset #5fc98a; border-radius: 6px; padding: 4px; ',
+            self.del_btn: 'background-color: #8c4fa3; color: white; font-weight: bold; border: 2px outset #b074d6; border-radius: 6px; padding: 4px; ',
+            self.mask_btn: 'background-color: #8c4fa3; color: white; font-weight: bold; border: 2px outset #b074d6; border-radius: 6px; padding: 4px; ',
+            self.save_btn: 'background-color: #3f6aa4; color: white; font-weight: bold; border: 2px outset #5a8ddb; border-radius: 6px; padding: 4px; ',
+            self.load_btn: 'background-color: #3f6aa4; color: white; font-weight: bold; border: 2px outset #5a8ddb; border-radius: 6px; padding: 4px; ',
+            self.export_btn: 'background-color: #3f6aa4; color: white; font-weight: bold; border: 2px outset #5a8ddb; border-radius: 6px; padding: 4px; ',
+            self.snap_btn: 'background-color: #8c4fa3; color: white; font-weight: bold; border: 2px outset #b074d6; border-radius: 6px; padding: 4px; ',
+            self.fit_btn: 'background-color: #3fa49c; color: white; font-weight: bold; border: 2px outset #5fc9ba; border-radius: 6px; padding: 4px; ',
+            self.diff_btn: 'background-color: #b8a33e; color: white; font-weight: bold; border: 2px outset #e2d36a; border-radius: 6px; padding: 4px; '
+        }
+        for btn, style in btn_styles.items():
+            btn.setStyleSheet(style)
+            btn.setFixedWidth(160)
+            btn.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
+            btn_layout.addWidget(btn)
+        btn_layout.addStretch()
+        self.setLayout(btn_layout)
+        self.setMaximumWidth(180)
+
+class LayerPropertiesPanel(QWidget):
+    def __init__(self, parent_editor):
+        super().__init__()
+
+        self.prop_blend = QComboBox()
+        self.prop_blend.addItems(["Normal", "Multiply", "Darken", "Screen"])
+        self.prop_opacity = QSlider(Qt.Horizontal)
+        self.prop_opacity.setMinimum(0)
+        self.prop_opacity.setMaximum(100)
+        self.prop_opacity.setSingleStep(1)
+        self.prop_scale = QDoubleSpinBox()
+        self.prop_scale.setRange(0.01, 10.0)
+        self.prop_scale.setSingleStep(0.01)
+        self.prop_offset_x = QSpinBox()
+        self.prop_offset_x.setRange(-10000, 10000)
+        self.prop_offset_y = QSpinBox()
+        self.prop_offset_y.setRange(-10000, 10000)
+        self.prop_rotation = QDoubleSpinBox()
+        self.prop_rotation.setRange(-360, 360)
+        self.prop_rotation.setSingleStep(0.1)
+        prop_layout = QFormLayout()
+        prop_layout.setLabelAlignment(Qt.AlignRight)
+        prop_layout.setFormAlignment(Qt.AlignTop)
+        prop_layout.addRow(QLabel("Blend Mode:"), self.prop_blend)
+        prop_layout.addRow(QLabel("Opacity:"), self.prop_opacity)
+        prop_layout.addRow(QLabel("Scale:"), self.prop_scale)
+        prop_layout.addRow(QLabel("Offset X:"), self.prop_offset_x)
+        prop_layout.addRow(QLabel("Offset Y:"), self.prop_offset_y)
+        prop_layout.addRow(QLabel("Rotation:"), self.prop_rotation)
+        self.setLayout(prop_layout)
+        self.setMaximumWidth(180)
+        # Connect signals to parent's handlers
+        self.prop_blend.currentTextChanged.connect(parent_editor.LayeredImageEditor_on_prop_blend_changed)
+        self.prop_opacity.valueChanged.connect(parent_editor.LayeredImageEditor_on_prop_opacity_changed)
+        self.prop_scale.valueChanged.connect(parent_editor.LayeredImageEditor_on_prop_scale_changed)
+        self.prop_offset_x.valueChanged.connect(parent_editor.LayeredImageEditor_on_prop_offset_changed)
+        self.prop_offset_y.valueChanged.connect(parent_editor.LayeredImageEditor_on_prop_offset_changed)
+        self.prop_rotation.valueChanged.connect(parent_editor.LayeredImageEditor_on_prop_rotation_changed)
+
+#endregion
+#region UIMAIN
+# Main editor window — controller orchestrating all UI and project actions.
 
 class LayeredImageEditor(QMainWindow):
+    #region DEBUG
+
     def debug_print_layer_stack(self, context=None):
         layers = self.LayeredImageEditor_project.get_all_layers()
         base = self.LayeredImageEditor_project.LayeredImageProject_base_layer
@@ -702,6 +867,10 @@ class LayeredImageEditor(QMainWindow):
             sel = '<-- SELECTED' if selected_idx == i else ''
             print(f'  [{i}] {layer.Layer_name} {tag} {sel} (visible={getattr(layer, "Layer_visible", "?")}, opacity={getattr(layer, "Layer_opacity", "?")}, blend={getattr(layer, "Layer_blend_mode", "?")}, scale={getattr(layer, "Layer_scale", "?")}, offset={getattr(layer, "Layer_offset", "?")}, rotation={getattr(layer, "Layer_rotation", "?")})')
         print('')
+
+    #endregion
+    #region INIT
+
     def __init__(self):
         super().__init__()
         self.setAcceptDrops(True)
@@ -718,6 +887,9 @@ class LayeredImageEditor(QMainWindow):
         self.resize(self.LayeredImageEditor_window_width, self.LayeredImageEditor_window_height)
         self.LayeredImageEditor_project = LayeredImageProject()
         self.LayeredImageEditor_init_ui()
+
+    #endregion
+    #region UIBUILD
 
     def LayeredImageEditor_init_ui(self):
         # Ensure central widget and layout are set up only once
@@ -826,14 +998,17 @@ class LayeredImageEditor(QMainWindow):
         self.toolbar_layout.addWidget(LayeredImageEditor_show_alpha_mask_button)
         self.LayeredImageEditor_show_alpha_mask_btn = LayeredImageEditor_show_alpha_mask_button
 
-    def LayeredImageEditor_on_show_alpha_mask_toggled(self, checked):
-        self.canvas.CanvasView_set_show_alpha_mask(checked)
-
     def LayeredImageEditor_add_color_range_select_button(self):
         LayeredImageEditor_color_range_select_button = QPushButton('Color Range Select')
         LayeredImageEditor_color_range_select_button.clicked.connect(self.LayeredImageEditor_on_color_range_select)
         self.toolbar_layout.addWidget(LayeredImageEditor_color_range_select_button)
         self.LayeredImageEditor_color_range_select_btn = LayeredImageEditor_color_range_select_button
+
+    #endregion
+    #region TOOLS
+
+    def LayeredImageEditor_on_show_alpha_mask_toggled(self, checked):
+        self.canvas.CanvasView_set_show_alpha_mask(checked)
 
     def LayeredImageEditor_on_color_range_select(self):
         self.canvas.CanvasView_set_eyedropper_mode(True)
@@ -844,12 +1019,15 @@ class LayeredImageEditor(QMainWindow):
         LayeredImageEditor_canvas_pixel_hsv_array = cv2.cvtColor(LayeredImageEditor_canvas_pixel_bgr_array, cv2.COLOR_BGR2HSV)
         LayeredImageEditor_canvas_pixel_hue_value = int(LayeredImageEditor_canvas_pixel_hsv_array[0,0,0])
         LayeredImageEditor_current_layer_object = self.LayeredImageEditor_project.get_all_layers()[self.LayerListWidget_layer_list.currentRow()] if self.LayerListWidget_layer_list.currentRow() >= 0 else None
-        LayeredImageEditor_base_image_qimage = LayeredImageEditor_current_layer_object.image if LayeredImageEditor_current_layer_object and LayeredImageEditor_current_layer_object.image else None
-        LayeredImageEditor_new_adjustment_layer = AdjustmentLayer(f'Hue Shift ({LayeredImageEditor_canvas_pixel_hue_value})', LayeredImageEditor_base_image_qimage, target_hue=LayeredImageEditor_canvas_pixel_hue_value, hue_range=30, hue_shift=30)
-        self.LayeredImageEditor_project.get_all_layers().insert(0, LayeredImageEditor_new_adjustment_layer)
+        LayeredImageEditor_base_image_qimage = LayeredImageEditor_current_layer_object.Layer_image if LayeredImageEditor_current_layer_object and LayeredImageEditor_current_layer_object.Layer_image else None
+        LayeredImageEditor_new_adjustment_layer = AdjustmentLayer(f'Hue Shift ({LayeredImageEditor_canvas_pixel_hue_value})', LayeredImageEditor_base_image_qimage, LayeredImageEditor_canvas_pixel_hue_value, 30, 30)
+        self.LayeredImageEditor_project.LayeredImageProject_add_adjustment_layer(LayeredImageEditor_new_adjustment_layer)
         self.LayeredImageEditor_refresh_layers()
         self.canvas.CanvasView_set_eyedropper_mode(False)
         self.statusBar().showMessage('Adjustment layer added. Adjust properties in the layer panel.')
+
+    #endregion
+    #region THEME
 
     def LayeredImageEditor_apply_dark_mode(self):
         """
@@ -964,6 +1142,8 @@ class LayeredImageEditor(QMainWindow):
             if key in btn_styles:
                 btn.setStyleSheet(btn_styles[key])
 
+    #endregion
+    #region ACTIONS
 
     def LayeredImageEditor_add_layer_dialog(self):
         fname, _ = QFileDialog.getOpenFileName(self, 'Add Image Layer', '', 'Images (*.png *.jpg *.jpeg *.bmp)')
@@ -976,7 +1156,8 @@ class LayeredImageEditor(QMainWindow):
         self.debug_print_layer_stack('add_image_layer')
         self.LayeredImageEditor_project.LayeredImageProject_add_layer(image_to_add, image_layer_name, image_layer_filepath)
         self.LayeredImageEditor_refresh_layers()
-        self.LayerListWidget_layer_list.setCurrentRow(0)
+        # Select the newly added layer (last row), not the base layer.
+        self.LayerListWidget_layer_list.setCurrentRow(self.LayerListWidget_layer_list.count() - 1)
 
     def LayeredImageEditor_delete_layer(self):
         self.debug_print_layer_stack('delete_layer')
@@ -989,6 +1170,9 @@ class LayeredImageEditor(QMainWindow):
         if 0 <= idx < len(self.LayeredImageEditor_project.get_all_layers()):
             self.canvas.CanvasView_mask_painting = not self.canvas.CanvasView_mask_painting
             self.canvas.CanvasView_active_layer_idx = idx
+
+    #endregion
+    #region PROJIO
 
     def LayeredImageEditor_save_project(self):
         fname, _ = QFileDialog.getSaveFileName(self, 'Save Project', '', 'Layered Image Project (*.json)')
@@ -1011,6 +1195,9 @@ class LayeredImageEditor(QMainWindow):
             return
         self.LayeredImageEditor_project.LayeredImageProject_export_flattened_image(fname)
 
+    #endregion
+    #region ALIGNDIFF
+
     def LayeredImageEditor_fit_layer_to_canvas(self):
         idx = self.LayerListWidget_layer_list.currentRow()
         if idx is None or idx < 0 or idx >= len(self.LayeredImageEditor_project.get_all_layers()):
@@ -1026,9 +1213,11 @@ class LayeredImageEditor(QMainWindow):
         base_height = base_layer.Layer_image.height()
         img_width = layer.Layer_image.width()
         img_height = layer.Layer_image.height()
-        if img_width == 0:
+        if img_width == 0 or img_height == 0:
             return
-        scale = base_width / img_width
+        # Fit-contain: use the smaller of the two axis scales so the image
+        # fits within the base in both dimensions (not width-only).
+        scale = min(base_width / img_width, base_height / img_height)
         layer.Layer_scale = scale
         new_img_width = img_width * scale
         new_img_height = img_height * scale
@@ -1056,21 +1245,26 @@ class LayeredImageEditor(QMainWindow):
         img1 = img1.copy(0, 0, LayeredImageEditor_diff_image_width, LayeredImageEditor_diff_image_height)
         img2 = img2.copy(0, 0, LayeredImageEditor_diff_image_width, LayeredImageEditor_diff_image_height)
         LayeredImageEditor_diff_image_ptr1 = img1.bits()
-        LayeredImageEditor_diff_image_arr1 = np.array(LayeredImageEditor_diff_image_ptr1).reshape((LayeredImageEditor_diff_image_height, LayeredImageEditor_diff_image_width)).copy()
+        LayeredImageEditor_diff_image_ptr1.setsize(img1.byteCount())
+        LayeredImageEditor_diff_image_arr1 = np.frombuffer(LayeredImageEditor_diff_image_ptr1, np.uint8).reshape((LayeredImageEditor_diff_image_height, LayeredImageEditor_diff_image_width)).copy()
         LayeredImageEditor_diff_image_ptr2 = img2.bits()
-        LayeredImageEditor_diff_image_arr2 = np.array(LayeredImageEditor_diff_image_ptr2).reshape((LayeredImageEditor_diff_image_height, LayeredImageEditor_diff_image_width)).copy()
+        LayeredImageEditor_diff_image_ptr2.setsize(img2.byteCount())
+        LayeredImageEditor_diff_image_arr2 = np.frombuffer(LayeredImageEditor_diff_image_ptr2, np.uint8).reshape((LayeredImageEditor_diff_image_height, LayeredImageEditor_diff_image_width)).copy()
         # Compute absolute difference
         LayeredImageEditor_diff_image_difference_array = np.abs(LayeredImageEditor_diff_image_arr1.astype(np.int16) - LayeredImageEditor_diff_image_arr2.astype(np.int16)).astype(np.uint8)
         # Enhance for visibility: scale up contrast
         LayeredImageEditor_diff_image_difference_array = (LayeredImageEditor_diff_image_difference_array * 4).clip(0, 255).astype(np.uint8)
         # Convert back to QImage
         LayeredImageEditor_diff_image_qimage = QImage(LayeredImageEditor_diff_image_difference_array.data, LayeredImageEditor_diff_image_width, LayeredImageEditor_diff_image_height, LayeredImageEditor_diff_image_width, QImage.Format_Grayscale8)
-        self.canvas.show_diff_mask(LayeredImageEditor_diff_image_qimage)
+        self.canvas.CanvasView_show_diff_mask(LayeredImageEditor_diff_image_qimage)
 
     def LayeredImageEditor_snap_to_underlying_layer(self):
         idx = self.LayerListWidget_layer_list.currentRow()
         self.LayeredImageEditor_project.LayeredImageProject_snap_to_underlying_layer(idx)
         self.LayeredImageEditor_refresh_layers()
+
+    #endregion
+    #region REFRESH
 
     def LayeredImageEditor_refresh_layers(self):
         self.debug_print_layer_stack('refresh_layers')
@@ -1089,7 +1283,9 @@ class LayeredImageEditor(QMainWindow):
             LayeredImageEditor_layer_list_widget_item.setFlags(LayeredImageEditor_layer_list_widget_item.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsEditable | Qt.ItemIsDragEnabled | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             self.LayerListWidget_layer_list.addItem(LayeredImageEditor_layer_list_widget_item)
         self.LayerListWidget_layer_list.blockSignals(False)
-        self.LayerListWidget_layer_list.itemChanged.connect(self.LayeredImageEditor_on_layer_checkbox_changed)
+        # NOTE: itemChanged is connected once in LayerListWidget.__init__ to
+        # on_item_changed (which has base-layer protection). Do not reconnect
+        # here -- repeated connect() calls accumulate duplicate handlers.
         self.canvas.CanvasView_set_layers(self.LayeredImageEditor_project)
 
     def LayeredImageEditor_on_layer_checkbox_changed(self, LayeredImageEditor_layer_list_widget_item):
@@ -1104,6 +1300,9 @@ class LayeredImageEditor(QMainWindow):
         LayeredImageEditor_selected_layer_index = self.LayerListWidget_layer_list.currentRow()
         self.canvas.CanvasView_active_layer_idx = LayeredImageEditor_selected_layer_index
         self.LayeredImageEditor_update_properties_panel(LayeredImageEditor_selected_layer_index)
+
+    #endregion
+    #region PROPS
 
     def LayeredImageEditor_update_properties_panel(self, LayeredImageEditor_selected_layer_index):
         if LayeredImageEditor_selected_layer_index is None or LayeredImageEditor_selected_layer_index < 0 or LayeredImageEditor_selected_layer_index >= len(self.LayeredImageEditor_project.get_all_layers()):
@@ -1175,6 +1374,9 @@ class LayeredImageEditor(QMainWindow):
             self.LayeredImageEditor_project.get_all_layers()[LayeredImageEditor_selected_layer_index].Layer_rotation = LayeredImageEditor_new_rotation_value
             self.canvas.CanvasView_set_layers(self.LayeredImageEditor_project)
 
+    #endregion
+    #region WDROP
+
     def dragEnterEvent(self, event: QDragEnterEvent):
         # Accept drag if any file is an image
         if event.mimeData().hasUrls():
@@ -1212,91 +1414,13 @@ class LayeredImageEditor(QMainWindow):
                 return True
         return super().eventFilter(obj, event)
 
-class LayerToolbarPanel(QWidget):
-    def __init__(self, parent_editor):
-        super().__init__()
-
-        btn_layout = QVBoxLayout()
-        btn_layout.setSpacing(4)
-        self.add_btn = QPushButton('Add Layer')
-        self.add_btn.clicked.connect(parent_editor.LayeredImageEditor_add_layer_dialog)
-        self.del_btn = QPushButton('Delete Layer')
-        self.del_btn.clicked.connect(parent_editor.LayeredImageEditor_delete_layer)
-        self.mask_btn = QPushButton('Paint Mask')
-        self.mask_btn.clicked.connect(parent_editor.LayeredImageEditor_toggle_mask_paint)
-        self.save_btn = QPushButton('Save Project')
-        self.save_btn.clicked.connect(parent_editor.LayeredImageEditor_save_project)
-        self.load_btn = QPushButton('Load Project')
-        self.load_btn.clicked.connect(parent_editor.LayeredImageEditor_load_project)
-        self.export_btn = QPushButton('Export Flattened PNG')
-        self.export_btn.clicked.connect(parent_editor.LayeredImageEditor_export_flattened_image)
-        self.snap_btn = QPushButton('Snap to Underlying Layer')
-        self.snap_btn.clicked.connect(parent_editor.LayeredImageEditor_snap_to_underlying_layer)
-        self.fit_btn = QPushButton('Fit Layer to Canvas')
-        self.fit_btn.clicked.connect(parent_editor.LayeredImageEditor_fit_layer_to_canvas)
-        self.diff_btn = QPushButton('Show Diff Mask')
-        self.diff_btn.clicked.connect(parent_editor.LayeredImageEditor_show_diff_mask)
-        btn_styles = {
-            self.add_btn: 'background-color: #3fa46a; color: white; font-weight: bold; border: 2px outset #5fc98a; border-radius: 6px; padding: 4px; ',
-            self.del_btn: 'background-color: #8c4fa3; color: white; font-weight: bold; border: 2px outset #b074d6; border-radius: 6px; padding: 4px; ',
-            self.mask_btn: 'background-color: #8c4fa3; color: white; font-weight: bold; border: 2px outset #b074d6; border-radius: 6px; padding: 4px; ',
-            self.save_btn: 'background-color: #3f6aa4; color: white; font-weight: bold; border: 2px outset #5a8ddb; border-radius: 6px; padding: 4px; ',
-            self.load_btn: 'background-color: #3f6aa4; color: white; font-weight: bold; border: 2px outset #5a8ddb; border-radius: 6px; padding: 4px; ',
-            self.export_btn: 'background-color: #3f6aa4; color: white; font-weight: bold; border: 2px outset #5a8ddb; border-radius: 6px; padding: 4px; ',
-            self.snap_btn: 'background-color: #8c4fa3; color: white; font-weight: bold; border: 2px outset #b074d6; border-radius: 6px; padding: 4px; ',
-            self.fit_btn: 'background-color: #3fa49c; color: white; font-weight: bold; border: 2px outset #5fc9ba; border-radius: 6px; padding: 4px; ',
-            self.diff_btn: 'background-color: #b8a33e; color: white; font-weight: bold; border: 2px outset #e2d36a; border-radius: 6px; padding: 4px; '
-        }
-        for btn, style in btn_styles.items():
-            btn.setStyleSheet(style)
-            btn.setFixedWidth(160)
-            btn.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-            btn_layout.addWidget(btn)
-        btn_layout.addStretch()
-        self.setLayout(btn_layout)
-        self.setMaximumWidth(180)
-
-class LayerPropertiesPanel(QWidget):
-    def __init__(self, parent_editor):
-        super().__init__()
-        
-        self.prop_blend = QComboBox()
-        self.prop_blend.addItems(["Normal", "Multiply", "Darken", "Screen"])
-        self.prop_opacity = QSlider(Qt.Horizontal)
-        self.prop_opacity.setMinimum(0)
-        self.prop_opacity.setMaximum(100)
-        self.prop_opacity.setSingleStep(1)
-        self.prop_scale = QDoubleSpinBox()
-        self.prop_scale.setRange(0.01, 10.0)
-        self.prop_scale.setSingleStep(0.01)
-        self.prop_offset_x = QSpinBox()
-        self.prop_offset_x.setRange(-10000, 10000)
-        self.prop_offset_y = QSpinBox()
-        self.prop_offset_y.setRange(-10000, 10000)
-        self.prop_rotation = QDoubleSpinBox()
-        self.prop_rotation.setRange(-360, 360)
-        self.prop_rotation.setSingleStep(0.1)
-        prop_layout = QFormLayout()
-        prop_layout.setLabelAlignment(Qt.AlignRight)
-        prop_layout.setFormAlignment(Qt.AlignTop)
-        prop_layout.addRow(QLabel("Blend Mode:"), self.prop_blend)
-        prop_layout.addRow(QLabel("Opacity:"), self.prop_opacity)
-        prop_layout.addRow(QLabel("Scale:"), self.prop_scale)
-        prop_layout.addRow(QLabel("Offset X:"), self.prop_offset_x)
-        prop_layout.addRow(QLabel("Offset Y:"), self.prop_offset_y)
-        prop_layout.addRow(QLabel("Rotation:"), self.prop_rotation)
-        self.setLayout(prop_layout)
-        self.setMaximumWidth(180)
-        # Connect signals to parent's handlers
-        self.prop_blend.currentTextChanged.connect(parent_editor.LayeredImageEditor_on_prop_blend_changed)
-        self.prop_opacity.valueChanged.connect(parent_editor.LayeredImageEditor_on_prop_opacity_changed)
-        self.prop_scale.valueChanged.connect(parent_editor.LayeredImageEditor_on_prop_scale_changed)
-        self.prop_offset_x.valueChanged.connect(parent_editor.LayeredImageEditor_on_prop_offset_changed)
-        self.prop_offset_y.valueChanged.connect(parent_editor.LayeredImageEditor_on_prop_offset_changed)
-        self.prop_rotation.valueChanged.connect(parent_editor.LayeredImageEditor_on_prop_rotation_changed)
+    #endregion
+#endregion
+#region ENTRY
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
     win = LayeredImageEditor()
     win.show()
     sys.exit(app.exec_())
+#endregion

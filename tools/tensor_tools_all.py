@@ -25,6 +25,7 @@ REMOVE DUPLICATES
 - store computed hashes to a cache file to avoid rehashing , in the target folder's locaiton 
 - remove duplicates favoring the oldest file without "(1)" suffix
 
+VERSION::20260807
 """
 #//===========================================================================
 import os
@@ -43,6 +44,7 @@ import re
 import shutil
 import glob
 import io
+import random
 
 #//===========================================================================
 # Data Classes
@@ -58,7 +60,10 @@ class FileStats:
 # Civitai Constants
 VAE_SUFFIX = '.vae'
 MODEL_EXTENSIONS = ['.ckpt', '.safetensors', '.sft', '.pt']
-CIVITAI_API_URL = 'https://civitai.com/api/v1/model-versions/by-hash/'
+CIVITAI_API_URLS = [
+    'https://civitai.com/api/v1/model-versions/by-hash/',
+    'https://civitai.red/api/v1/model-versions/by-hash/',
+]
 CIVITAI_SETTINGS_FILE = "sd_civitai_info_get_settings.json"
 PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 
@@ -108,21 +113,43 @@ def compute_sha256_civitai(file_path, progress_cb=None):
 
 def get_model_info_by_hash(hash_value):
     """Query the Civitai API using the hash to get model information."""
-    url = CIVITAI_API_URL + hash_value
     headers = {'User-Agent': 'Mozilla/5.0'}
-    try:
-        response = requests.get(url, headers=headers)
-        if response.status_code == 200:
-            return response.json()
-        elif response.status_code == 404:
-            print(f"Model not found on Civitai for hash: {hash_value}")
-            return None
-        else:
-            print(f"Error {response.status_code} while querying Civitai for hash {hash_value}")
-            return None
-    except requests.RequestException as e:
-        print(f"Request error while querying Civitai for hash {hash_value}: {e}")
-        return None
+    request_timeout_s = 15
+ 
+    any_404 = False
+    last_error = None
+ 
+    for api_base in CIVITAI_API_URLS:
+        url = api_base + hash_value
+        try:
+            response = requests.get(url, headers=headers, timeout=request_timeout_s, allow_redirects=True)
+            if response.status_code == 200:
+                try:
+                    return response.json()
+                except ValueError as e:
+                    last_error = e
+                    print(f"Error parsing JSON from {api_base} for hash {hash_value}: {e}")
+                    continue
+            if response.status_code == 404:
+                any_404 = True
+                continue
+ 
+            last_error = RuntimeError(f"HTTP {response.status_code}")
+            print(f"Error {response.status_code} while querying {api_base} for hash {hash_value}")
+            continue
+        except requests.RequestException as e:
+            last_error = e
+            print(f"Request error while querying {api_base} for hash {hash_value}: {e}")
+            continue
+ 
+    if any_404:
+        print(f"Model not found on Civitai for hash: {hash_value}")
+    elif last_error is not None:
+        print(f"Failed to query Civitai endpoints for hash {hash_value}: {last_error}")
+    else:
+        print(f"Failed to query Civitai endpoints for hash {hash_value}")
+ 
+    return None
 
 def get_extension_from_url(url):
     """Extract the file extension from URL, considering query parameters."""
@@ -255,81 +282,357 @@ def get_preview_image(base, model_info, max_size_preview=False, skip_nsfw_previe
             print("Failed to download preview, trying next image if available")
             continue
 
-def scan_civitai_models(model_dir, model_extensions=None, max_size_preview=False, skip_nsfw_preview=False, progress_cb=None):
-    """Scan model directory and process each model file for Civitai info."""
-    if model_extensions is None:
-        model_extensions = MODEL_EXTENSIONS
-    
-    # Count total files first
-    total_models = 0
+# Task states for civitai scanning
+TASK_PENDING = 'pending'
+TASK_HASHING = 'hashing'
+TASK_QUERYING = 'querying'
+TASK_DOWNLOADING = 'downloading'
+TASK_DONE = 'done'
+TASK_FAILED = 'failed'
+TASK_WAITING_RETRY = 'waiting_retry'
+TASK_SKIPPED = 'skipped'
+
+# Retry backoff delays in seconds
+RETRY_DELAYS = [10, 30, 60, 120]
+MAX_RETRIES = len(RETRY_DELAYS)
+
+# Rate limit delay between API calls
+API_RATE_LIMIT_DELAY = 0.5
+
+
+def _build_model_task_list(model_dir, model_extensions):
+    """Collect all model files into a shuffled task list."""
+    tasks = []
     for root, _, files in os.walk(model_dir):
         for filename in files:
             _, ext = os.path.splitext(filename)
             if ext.lower() in model_extensions:
-                base = os.path.splitext(os.path.join(root, filename))[0]
+                filepath = os.path.join(root, filename)
+                base = os.path.splitext(filepath)[0]
                 if not base.lower().endswith(VAE_SUFFIX):
-                    total_models += 1
+                    tasks.append({
+                        'filepath': filepath,
+                        'base': base,
+                        'filename': filename,
+                        'state': TASK_PENDING,
+                        'retry_count': 0,
+                        'retry_after': 0,
+                        'error': '',
+                        'sha256': None,
+                        'model_info': None,
+                    })
+    random.shuffle(tasks)
+    return tasks
+
+
+def _task_needs_work(task):
+    """Check what work a task still needs (info, preview, or nothing)."""
+    base = task['base']
+    info_file = base + '.civitai.info'
+    has_info = os.path.exists(info_file)
+    preview_exts = ['.preview.png', '.preview.jpg', '.preview.gif', '.preview.webp',
+                    '.preview.jpeg', '.preview.webm', '.preview.mp4']
+    has_preview = any(os.path.exists(base + ext) for ext in preview_exts)
+    return has_info, has_preview
+
+
+def _format_retry_wait(seconds_remaining):
+    """Format remaining wait time for display."""
+    if seconds_remaining <= 0:
+        return "ready"
+    if seconds_remaining < 60:
+        return f"{int(seconds_remaining)}s"
+    return f"{int(seconds_remaining // 60)}m {int(seconds_remaining % 60)}s"
+
+
+def scan_civitai_models(model_dir, model_extensions=None, max_size_preview=False,
+                        skip_nsfw_preview=False, progress_cb=None, detail_cb=None):
+    """Scan model directory and process each model file for Civitai info.
     
-    processed = 0
+    Uses a task queue with randomized order and retry backoff so that
+    failed downloads do not block progress on other files. During retry
+    cooldown periods, other tasks are processed instead.
+    
+    Args:
+        model_dir: Root directory to scan for model files
+        model_extensions: List of file extensions to scan (default: MODEL_EXTENSIONS)
+        max_size_preview: Whether to download full-size preview images
+        skip_nsfw_preview: Whether to skip NSFW preview images
+        progress_cb: Callback for main progress bar (stage, current, total)
+        detail_cb: Callback for detailed subtask status (detail_text)
+    """
+    if model_extensions is None:
+        model_extensions = MODEL_EXTENSIONS
+
+    # Build shuffled task list
+    tasks = _build_model_task_list(model_dir, model_extensions)
+    total_models = len(tasks)
+
+    if total_models == 0:
+        print("No model files found.")
+        return 0
+
+    print(f"Found {total_models} model files (processing in randomized order)")
+    print(f"Max retries per file: {MAX_RETRIES}, backoff delays: {RETRY_DELAYS}s")
+
     if progress_cb:
         progress_cb('Scanning models', 0, total_models)
-    
-    for root, _, files in os.walk(model_dir):
-        for filename in files:
-            filepath = os.path.join(root, filename)
-            base, ext = os.path.splitext(filepath)
-            if ext.lower() in model_extensions:
-                # Skip VAE files
-                if base.lower().endswith(VAE_SUFFIX):
-                    print(f"Skipping VAE file: {filepath}")
-                    continue
 
-                # Check if '.civitai.info' exists already
-                info_file = base + '.civitai.info'
-                if os.path.exists(info_file):
+    completed_count = 0
+    skipped_count = 0
+    failed_count = 0
+    pass_number = 0
+
+    while True:
+        pass_number += 1
+        made_progress = False
+        now = time.time()
+
+        # Count states for status display
+        waiting_tasks = [t for t in tasks if t['state'] == TASK_WAITING_RETRY]
+        pending_tasks = [t for t in tasks if t['state'] == TASK_PENDING]
+        ready_retry_tasks = [t for t in waiting_tasks if t['retry_after'] <= now]
+
+        # Build work queue: pending tasks first, then retry-ready tasks
+        work_queue = pending_tasks + ready_retry_tasks
+
+        if not work_queue:
+            # Check if there are still tasks waiting for retry cooldown
+            still_waiting = [t for t in waiting_tasks if t['retry_after'] > now]
+            if not still_waiting:
+                break  # All done
+
+            # Find the soonest retry time and wait for it
+            soonest = min(t['retry_after'] for t in still_waiting)
+            wait_time = soonest - now
+            retry_names = [os.path.basename(t['filepath']) for t in still_waiting]
+            print(f"\n[Waiting {_format_retry_wait(wait_time)} for retry cooldown]")
+            print(f"  Files waiting: {len(still_waiting)}")
+            for rn in retry_names[:5]:
+                print(f"    - {rn}")
+            if len(retry_names) > 5:
+                print(f"    ... and {len(retry_names) - 5} more")
+
+            if detail_cb:
+                detail_cb(f"Waiting {_format_retry_wait(wait_time)} for retry | "
+                          f"{len(still_waiting)} file(s) in cooldown | "
+                          f"{completed_count}/{total_models} done")
+
+            # Sleep in small increments so we stay responsive
+            sleep_end = time.time() + wait_time
+            while time.time() < sleep_end:
+                remaining = sleep_end - time.time()
+                if detail_cb:
+                    detail_cb(f"Retry cooldown: {_format_retry_wait(remaining)} | "
+                              f"{len(still_waiting)} file(s) waiting | "
+                              f"{completed_count}/{total_models} done")
+                time.sleep(min(1.0, remaining))
+            continue  # Re-evaluate work queue
+
+        # Process each ready task
+        for task in work_queue:
+            filepath = task['filepath']
+            base = task['base']
+            short_name = os.path.basename(filepath)
+            is_retry = task['retry_count'] > 0
+
+            if is_retry:
+                print(f"\n--- [RETRY {task['retry_count']}/{MAX_RETRIES}] {short_name} ---")
+            else:
+                print(f"\n--- [{completed_count + 1}/{total_models}] {short_name} ---")
+
+            has_info, has_preview = _task_needs_work(task)
+
+            # Step 1: Load or fetch model info
+            info_file = base + '.civitai.info'
+            model_info = None
+
+            if has_info:
+                try:
                     with open(info_file, 'r', encoding='utf-8') as f:
                         model_info = json.load(f)
-                else:
-                    # Compute SHA256 hash
-                    print(f"Computing SHA256 for {filepath}")
-                    sha256_hash = compute_sha256_civitai(filepath, progress_cb)
-                    if not sha256_hash:
-                        print(f"Failed to compute SHA256 for {filepath}")
-                        processed += 1
+                    task['state'] = TASK_DONE if has_preview else TASK_DOWNLOADING
+                    if detail_cb:
+                        detail_cb(f"[{completed_count + 1}/{total_models}] {short_name}: info exists")
+                except Exception as e:
+                    print(f"  Error reading existing info file: {e}")
+                    has_info = False
+
+            if not has_info:
+                # Compute hash if we don't have it yet
+                if not task['sha256']:
+                    task['state'] = TASK_HASHING
+                    if detail_cb:
+                        detail_cb(f"[{completed_count + 1}/{total_models}] {short_name}: hashing...")
+                    print(f"  Computing SHA256...")
+                    try:
+                        task['sha256'] = compute_sha256_civitai(filepath, progress_cb)
+                    except Exception as e:
+                        print(f"  Error computing hash: {e}")
+                        task['state'] = TASK_SKIPPED
+                        task['error'] = str(e)
+                        skipped_count += 1
+                        completed_count += 1
                         if progress_cb:
-                            progress_cb('Scanning models', processed, total_models)
+                            progress_cb('Scanning models', completed_count, total_models)
                         continue
-                    
-                    # Query Civitai API
-                    print(f"Querying Civitai API for hash {sha256_hash}")
-                    model_info = get_model_info_by_hash(sha256_hash)
-                    if model_info:
+
+                    if not task['sha256']:
+                        print(f"  Failed to compute SHA256, skipping")
+                        task['state'] = TASK_SKIPPED
+                        skipped_count += 1
+                        completed_count += 1
+                        if progress_cb:
+                            progress_cb('Scanning models', completed_count, total_models)
+                        continue
+
+                # Query Civitai API
+                task['state'] = TASK_QUERYING
+                if detail_cb:
+                    detail_cb(f"[{completed_count + 1}/{total_models}] {short_name}: querying API...")
+                print(f"  Querying Civitai API (hash: {task['sha256'][:12]}...)")
+
+                try:
+                    model_info = get_model_info_by_hash(task['sha256'])
+                except Exception as e:
+                    print(f"  API query error: {e}")
+                    model_info = None
+
+                if model_info:
+                    try:
                         with open(info_file, 'w', encoding='utf-8') as f:
                             json.dump(model_info, f, indent=4)
-                        print(f"Saved model info to {info_file}")
+                        print(f"  Saved info to {os.path.basename(info_file)}")
+                    except Exception as e:
+                        print(f"  Error saving info file: {e}")
+                else:
+                    print(f"  No match on Civitai")
+                    task['state'] = TASK_DONE
+                    completed_count += 1
+                    if progress_cb:
+                        progress_cb('Scanning models', completed_count, total_models)
+                    time.sleep(API_RATE_LIMIT_DELAY)
+                    continue
+
+                time.sleep(API_RATE_LIMIT_DELAY)
+
+            # Step 2: Download preview if needed
+            if model_info and not has_preview:
+                task['state'] = TASK_DOWNLOADING
+                if detail_cb:
+                    detail_cb(f"[{completed_count + 1}/{total_models}] {short_name}: downloading preview...")
+                print(f"  Downloading preview image...")
+
+                download_ok = False
+                try:
+                    download_ok = _download_preview_safe(base, model_info,
+                                                         max_size_preview, skip_nsfw_preview)
+                except Exception as e:
+                    print(f"  Preview download error: {e}")
+                    download_ok = False
+
+                if not download_ok:
+                    # Schedule retry with backoff
+                    if task['retry_count'] < MAX_RETRIES:
+                        delay = RETRY_DELAYS[task['retry_count']]
+                        task['retry_count'] += 1
+                        task['retry_after'] = time.time() + delay
+                        task['state'] = TASK_WAITING_RETRY
+                        task['model_info'] = model_info
+                        waiting_count = sum(1 for t in tasks if t['state'] == TASK_WAITING_RETRY)
+                        print(f"  >> Scheduled retry {task['retry_count']}/{MAX_RETRIES} "
+                              f"in {delay}s ({waiting_count} file(s) in retry queue)")
+                        if detail_cb:
+                            detail_cb(f"[{completed_count + 1}/{total_models}] {short_name}: "
+                                      f"retry in {delay}s | {waiting_count} in retry queue")
+                        made_progress = True
+                        continue
                     else:
-                        print(f"No matching model found on Civitai for {filepath}")
-                        processed += 1
+                        print(f"  >> Max retries reached, marking as failed")
+                        task['state'] = TASK_FAILED
+                        task['error'] = 'Max retries exceeded for preview download'
+                        failed_count += 1
+                        completed_count += 1
                         if progress_cb:
-                            progress_cb('Scanning models', processed, total_models)
-                        continue  # Skip to next file
+                            progress_cb('Scanning models', completed_count, total_models)
+                        continue
 
-                # Check if preview image already exists
-                preview_files = [base + ext for ext in ['.preview.png', '.preview.jpg', '.preview.gif', '.preview.webp']]
-                preview_exists = any(os.path.exists(f) for f in preview_files)
-                
-                if not preview_exists:
-                    get_preview_image(base, model_info, max_size_preview, skip_nsfw_preview)
-
-                # Respect rate limiting
-                time.sleep(0.5)
-                
-            processed += 1
+            # Task completed successfully
+            task['state'] = TASK_DONE
+            completed_count += 1
+            made_progress = True
             if progress_cb:
-                progress_cb('Scanning models', processed, total_models)
-    
-    print("Civitai scanning complete.")
-    return processed
+                progress_cb('Scanning models', completed_count, total_models)
+            if detail_cb:
+                detail_cb(f"[{completed_count}/{total_models}] {short_name}: done | "
+                          f"{failed_count} failed, "
+                          f"{sum(1 for t in tasks if t['state'] == TASK_WAITING_RETRY)} retrying")
+
+            time.sleep(API_RATE_LIMIT_DELAY)
+
+        # Safety: if no progress was made and no tasks are waiting, break
+        if not made_progress:
+            still_active = [t for t in tasks if t['state'] in
+                           (TASK_PENDING, TASK_WAITING_RETRY)]
+            if not still_active:
+                break
+
+    # Final summary
+    print(f"\n{'=' * 60}")
+    print(f"Civitai scanning complete.")
+    print(f"  Total files:  {total_models}")
+    print(f"  Completed:    {completed_count}")
+    print(f"  Skipped:      {skipped_count}")
+    print(f"  Failed:       {failed_count}")
+
+    if failed_count > 0:
+        print(f"\nFailed files:")
+        for t in tasks:
+            if t['state'] == TASK_FAILED:
+                print(f"  - {os.path.basename(t['filepath'])}: {t['error']}")
+
+    retry_succeeded = sum(1 for t in tasks if t['state'] == TASK_DONE and t['retry_count'] > 0)
+    if retry_succeeded > 0:
+        print(f"\nFiles that succeeded after retry: {retry_succeeded}")
+
+    if detail_cb:
+        detail_cb(f"Complete: {completed_count}/{total_models} | "
+                  f"{failed_count} failed | {skipped_count} skipped")
+
+    return completed_count
+
+
+def _download_preview_safe(base, model_info, max_size_preview, skip_nsfw_preview):
+    """Attempt to download a preview image. Returns True on success, False on failure."""
+    if 'images' not in model_info:
+        print("  No images found in model info.")
+        return True  # Not a failure, just nothing to download
+
+    for image_info in model_info['images']:
+        if skip_nsfw_preview and image_info.get('nsfw'):
+            print("  Skipping NSFW image")
+            continue
+
+        image_url = image_info.get('url')
+        if not image_url:
+            continue
+
+        if max_size_preview and 'width' in image_info:
+            width = image_info['width']
+            image_url = get_full_size_image_url(image_url, width)
+
+        print(f"  Preview URL: {image_url}")
+        preview_path = base + '.preview.png'
+
+        result = download_image(image_url, preview_path)
+        if result:
+            return True
+        else:
+            print("  Failed to download, trying next image if available")
+            continue
+
+    # All image URLs failed
+    return False
 
 # ============================================================================
 # SORTING TENSORS BY INFO
@@ -1057,6 +1360,7 @@ class TensorToolsUI:
         self.sort_btn = None
         self.category_btn = None
         self.store_hashes_var = None  # Checkbox variable for hash storage
+        self.detail_label = None  # Subtask detail status label
         self.setup_ui()
     
     def setup_ui(self):
@@ -1143,6 +1447,11 @@ class TensorToolsUI:
         self.progress_label = tk.Label(self.root, text="", bg='#23272e', fg='#e6e6e6')
         self.progress_label.pack()
 
+        # Detail status label (shows subtask info, retry status, current file)
+        self.detail_label = tk.Label(self.root, text="", bg='#23272e', fg='#aaaaaa',
+                                     font=('Consolas', 9), anchor='w', wraplength=660)
+        self.detail_label.pack(fill='x', padx=22)
+
         # Log area
         log_label = tk.Label(self.root, text="Log:", bg='#23272e', fg='#e6e6e6')
         log_label.pack(anchor='w', padx=22)
@@ -1171,6 +1480,12 @@ class TensorToolsUI:
             self.progress_label.config(text=f"{stage}: {current}/{total} ({progress:.1f}%)")
         self.root.after(0, _update)
     
+    def update_detail_ui(self, detail_text):
+        """Update the subtask detail status label."""
+        def _update():
+            self.detail_label.config(text=detail_text)
+        self.root.after(0, _update)
+    
     def _prepare_ui_for_operation(self):
         """Prepare UI for starting an operation."""
         self.log_text.configure(state='normal')
@@ -1178,6 +1493,7 @@ class TensorToolsUI:
         self.log_text.configure(state='disabled')
         self.progressbar['value'] = 0
         self.progress_label.config(text="")
+        self.detail_label.config(text="")
     
     def _setup_logging(self):
         """Setup logging redirection for operations."""
@@ -1211,11 +1527,12 @@ class TensorToolsUI:
         """Execute Civitai scanning operation."""
         old_stdout, log_capture = self._setup_logging()
         try:
-            processed = scan_civitai_models(folder_path, progress_cb=self.update_progress_ui)
+            processed = scan_civitai_models(folder_path, progress_cb=self.update_progress_ui,
+                                                detail_cb=self.update_detail_ui)
             self._save_report(folder_path, log_capture.getvalue(), "00_civitai_scan_report")
             self._show_civitai_completion(processed, folder_path)
         finally:
-            os.sys.stdout = old_stdout
+            sys.stdout = old_stdout
     
     def _show_civitai_completion(self, processed, folder_path):
         """Show completion message for Civitai scan."""
@@ -1250,7 +1567,7 @@ class TensorToolsUI:
             self._save_report(folder_path, log_capture.getvalue(), "00_sorting_report")
             self._show_sorting_completion(moved_files, folder_path)
         finally:
-            os.sys.stdout = old_stdout
+            sys.stdout = old_stdout
     
     def _show_sorting_completion(self, moved_files, folder_path):
         """Show completion message for sorting."""
@@ -1286,7 +1603,7 @@ class TensorToolsUI:
             self._save_report(folder_path, log_capture.getvalue(), "00_duplicate_removal_report")
             self._show_removal_completion(stats, folder_path)
         finally:
-            os.sys.stdout = old_stdout
+            sys.stdout = old_stdout
     
     def _show_removal_completion(self, stats, folder_path):
         """Show completion message for duplicate removal."""

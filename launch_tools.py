@@ -87,6 +87,8 @@ TOOL_CONFIG = {
         "color": "#4a785f", 
         "tools": [
             {"file": "gen_project_prompt_entry.py", "label": "Gen Project Entry", "icon": "gen_project_prompt_entry.png", "color": "#6aaa8f", "size_priority": 1},
+            {"file": "gen_batch_video_prompts.py", "label": "Batch Video Prompts", "icon": "gen_batch_video_prompts.png", "color": "#5a4f7a", "size_priority": 1},
+            {"file": "gen_story_wildcard.py", "label": "Story Wildcard Generator", "icon": "gen_story_wildcard.png", "color": "#7a6f5f", "size_priority": 1},
             {"file": "image_text_prompt_tools.py", "label": "Image Text Prompt Tools", "icon": "image_text_prompt_tools.png", "color": "#3f6651", "size_priority": 0},
         ]
     },
@@ -94,6 +96,8 @@ TOOL_CONFIG = {
         "color": "#4a785f", 
         "tools": [
             {"file": "image_editor_layered.py", "label": "Image Editor Layered", "icon": "image_editor_layered.png", "color": "#6aaa8f", "size_priority": 1},
+            {"file": "image_segmentation_comfyui.py", "label": "Segmentation ComfyUI", "icon": "image_segmentation_comfyui.png", "color": "#6aaa8f", "size_priority": 1},
+            {"file": "image_dataset_mask_editor.py", "label": "Dataset Mask Editor", "icon": "image_dataset_mask_editor.png", "color": "#7ac99a", "size_priority": 1},
             {"file": "image_icon_generator.py", "label": "Icon Generator", "icon": "image_icon_generator.png", "color": "#5aa88a", "size_priority": 0},
             {"file": "image_inspect_bmp.py", "label": "Inspect BMP", "icon": "image_inspect_bmp.png", "color": "#5aa88a", "size_priority": 0},
             {"file": "image_metadata_badword_scanner.py", "label": "Metadata Badword Scanner", "icon": "image_metadata_badword_scanner.png", "color": "#5aa88a", "size_priority": 0},

@@ -1395,7 +1395,7 @@ class ProjectStatusDashboard(tk.Tk):
                 f"This action cannot be undone."
             )
         else:
-            item_list = "\n".join([f"• {item['name']} ({item['data']['file_path']})" for item in items_to_remove])
+            item_list = "\n".join([f"* {item['name']} ({item['data']['file_path']})" for item in items_to_remove])
             confirmation_msg = (
                 f"Are you sure you want to remove {len(items_to_remove)} items?\n\n"
                 f"Items to be deleted:\n{item_list}\n\n"

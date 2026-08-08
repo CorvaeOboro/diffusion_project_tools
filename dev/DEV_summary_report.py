@@ -53,7 +53,7 @@ from typing import Dict, List, Any, Optional
 DEV_DIR = os.path.dirname(os.path.abspath(__file__))
 DEV_OUTPUT_DIR = os.path.join(DEV_DIR, 'dev_output')
 
-# Priority weights — tune these to shift what matters most
+# Priority weights - tune these to shift what matters most
 WEIGHTS = {
     'bandit_high':          10,
     'bandit_medium':         5,
@@ -423,7 +423,7 @@ def format_table(report: dict, top_n: Optional[int] = None) -> str:
 
 def main():
     parser = argparse.ArgumentParser(
-        description='DEV Summary Report — Cross-tool priority dashboard')
+        description='DEV Summary Report - Cross-tool priority dashboard')
     parser.add_argument('--format', choices=['json', 'txt', 'both'], default='both',
                         help='Output format (default: both)')
     parser.add_argument('--top', type=int, default=None,

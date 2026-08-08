@@ -62,7 +62,7 @@ VULTURE_CODE_INFO = {
         'code': 'V103',
         'reason': 'A function is defined but never called within the analyzed files.',
         'explanation': (
-            'Dead functions increase maintenance burden — they must be read, understood, and updated '
+            'Dead functions increase maintenance burden - they must be read, understood, and updated '
             'even though they contribute nothing to runtime behavior. They may also contain bugs that '
             'go unnoticed. If the function is called externally (e.g., by the launcher or another tool), '
             'add it to a vulture whitelist.'
@@ -73,7 +73,7 @@ VULTURE_CODE_INFO = {
         'code': 'V102',
         'reason': 'A class is defined but never instantiated or referenced within the analyzed files.',
         'explanation': (
-            'Unused classes are significant dead code — they may contain many methods that also go unused. '
+            'Unused classes are significant dead code - they may contain many methods that also go unused. '
             'If the class is used externally (e.g., imported by another module), add it to a whitelist.'
         ),
         'suggested_fix': 'Remove the dead class, or add it to a whitelist if it is used externally.',
@@ -92,7 +92,7 @@ VULTURE_CODE_INFO = {
         'code': 'V107',
         'reason': 'A variable is assigned but never read.',
         'explanation': (
-            'Unused variables waste memory (minimally) and more importantly confuse readers — they '
+            'Unused variables waste memory (minimally) and more importantly confuse readers - they '
             'suggest the value is important when it is not. Common causes: forgotten debug assignments, '
             'copy-paste artifacts, or intentional placeholders (use _ for those).'
         ),
@@ -120,7 +120,7 @@ VULTURE_CODE_INFO = {
         'code': 'V201',
         'reason': 'Code that can never be executed (e.g., after a return/raise/break).',
         'explanation': (
-            'Unreachable code is guaranteed dead — it will never run regardless of inputs. This is '
+            'Unreachable code is guaranteed dead - it will never run regardless of inputs. This is '
             'usually a bug (misplaced return) or leftover from debugging. Vulture reports this with '
             '100% confidence.'
         ),
@@ -271,7 +271,7 @@ class VultureRunner:
             if result.returncode == 3 and result.stdout:
                 report.findings = self._parse_vulture_output(result.stdout, file_path)
             elif result.returncode == 1:
-                # Input error (syntax error etc.) — report as a finding
+                # Input error (syntax error etc.) - report as a finding
                 report.findings.append(VultureFinding(
                     file_path=file_path,
                     file_name=file_name,

@@ -54,7 +54,7 @@ actions: List[Dict[str, Any]] = []  # Initialize actions as a global variable
 FONT_NAME = "Arial"
 
 #//==============================================================================================================
-# Vosk model lazy loading — deferred to first use to allow importing without model present
+# Vosk model lazy loading - deferred to first use to allow importing without model present
 DEFAULT_MODEL_PATH = "./vosk-model-en-us-0.42-gigaspeech"
 _vosk_model = None
 

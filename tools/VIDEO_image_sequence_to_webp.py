@@ -134,7 +134,7 @@ class BuildWebPWorker(QRunnable):
 class ImageSequenceToWebP(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Image Sequence → Animated WebP")
+        self.setWindowTitle("Image Sequence -> Animated WebP")
         self.setAcceptDrops(True)
         self.resize(720, 360)
 
@@ -163,12 +163,12 @@ class ImageSequenceToWebP(QWidget):
         # Controls row
         controls = QHBoxLayout()
 
-        self.btn_add = QPushButton("Add Images…")
+        self.btn_add = QPushButton("Add Images...")
         self.btn_add.setObjectName("addButton")
         self.btn_add.clicked.connect(self.add_images)
         controls.addWidget(self.btn_add)
 
-        self.btn_add_folder = QPushButton("Add Folder…")
+        self.btn_add_folder = QPushButton("Add Folder...")
         self.btn_add_folder.setObjectName("addFolderButton")
         self.btn_add_folder.clicked.connect(self.add_folder)
         controls.addWidget(self.btn_add_folder)
@@ -200,8 +200,8 @@ class ImageSequenceToWebP(QWidget):
         # Output row
         out_row = QHBoxLayout()
         self.out_path_edit = QLineEdit()
-        self.out_path_edit.setPlaceholderText("Output .webp path (leave empty to choose on export)…")
-        out_browse = QPushButton("Browse…")
+        self.out_path_edit.setPlaceholderText("Output .webp path (leave empty to choose on export)...")
+        out_browse = QPushButton("Browse...")
         out_browse.setObjectName("outBrowseButton")
         out_browse.clicked.connect(self.browse_out)
         out_row.addWidget(self.out_path_edit)
@@ -435,7 +435,7 @@ class ImageSequenceToWebP(QWidget):
         self.progress_bar.setValue(0)
 
         self.show_status(
-            f"Starting build: {len(self.image_paths)} frames → {out_path}"
+            f"Starting build: {len(self.image_paths)} frames -> {out_path}"
             f" | delay={delay_ms}ms quality={quality} lossless={lossless}",
             level="info",
         )
@@ -474,7 +474,7 @@ class ImageSequenceToWebP(QWidget):
             return
         preview = ", ".join(os.path.basename(p) for p in self.image_paths[:3])
         if n > 3:
-            preview += f" … (+{n-3} more)"
+            preview += f" ... (+{n-3} more)"
         self.summary_label.setText(f"Selected {n} images. Order: {preview}")
 
 

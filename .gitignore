@@ -201,3 +201,4 @@ example/
 docs/*.psd
 tools/voice_action_organizer.json
 tools/VIDEO_music_sync.bat
+temp/

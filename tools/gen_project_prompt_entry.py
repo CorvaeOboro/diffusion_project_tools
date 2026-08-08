@@ -51,6 +51,15 @@ TypeC Project Structure prompt-only (no PSD/PNG required):
     │   │   ├── prompt_video_wan22.md        # Video prompts for Wan2.2 model
     │   │   ├── ...                          # continued
 
+TypeD Project Structure Upscale subfolder :
+    project_folder/
+    ├── item_example.psd                     # low res PSD file (or .png)
+    ├── Upscale/                        # Upscale subfolder
+    │   ├── item_example.psd/                          # Source PSD file (or .png)
+    │   │   ├── item_example/               # Item subfolder
+    │   │   │   ├── prompt/                          # Prompt files subfolder
+    │   │   │   │   ├── prompt_sdxl.md               # SDXL positive prompts
+
 FEATURES TODO :
 - [ ] use florence and other llms to add to and modify a prompt toward a style guide and examples per the modeltype
 - [ ] separate the UI into its own class for modularity 
@@ -193,6 +202,7 @@ class ItemDataEntryUI(tk.Tk):
         secondary_entry = ttk.Entry(row2, textvariable=self.secondary_folder_var, width=14)
         secondary_entry.pack(side=tk.LEFT, padx=3)
         secondary_entry.bind("<Return>", lambda e: self.on_secondary_folder_changed())
+        secondary_entry.bind("<FocusOut>", lambda e: self.on_secondary_folder_changed())
         use_upscale_btn = ttk.Button(row2, text="Upscale", style="Blue.TButton", command=lambda: self._set_secondary_and_refresh("Upscale"))
         use_upscale_btn.pack(side=tk.LEFT, padx=3)
         # ADD entry field and button - on same row after Upscale
@@ -508,6 +518,11 @@ class ItemDataEntryUI(tk.Tk):
         except Exception:
             pass
 
+    def parse_log(self, msg: str):
+        """Always-on structural parse logging so the user can see how the
+        project is being interpreted and where prompt files are expected."""
+        print(f"[parse] {msg}")
+
     def _on_mousewheel(self, event):
         """Scroll the canvas unless the event widget is a Text widget."""
         if event.widget.winfo_class() == 'Text':
@@ -607,6 +622,9 @@ class ItemDataEntryUI(tk.Tk):
             subfolders = [f for f in subfolders if search_text in f.lower()]
         subfolders.sort()
         self.debug_print(f"refresh_folders_panel(): found {len(subfolders)} subfolders -> {subfolders}")
+        self.parse_log(f"folders panel (TypeB): listing {len(subfolders)} folders under '{parent}'"
+                       + (f" filtered to those containing secondary '{sec}'" if sec else "")
+                       + f" -> {subfolders}")
         for name in subfolders:
             self.folders_listbox.insert(tk.END, name)
 
@@ -623,6 +641,7 @@ class ItemDataEntryUI(tk.Tk):
             return
         value = self.folders_listbox.get(sel[0])
         self.debug_print(f"on_folder_selected(): '{value}'")
+        self.parse_log(f"folder selected -> filter='{value}'")
         self.selected_folder_filter = value
         self.scan_folder()
 
@@ -692,9 +711,16 @@ class ItemDataEntryUI(tk.Tk):
         """Scan the input folder for .psd/.psb/.png files and gather relevant data."""
         self.debug_print("scan_folder() start")
         self.items_data = []
-        
+
+        mode = "TypeA (PSDs in root)" if self.psds_in_root_var.get() else "TypeB (PSDs in subfolders)"
+        sec_val = self.secondary_folder_var.get().strip()
+        self.parse_log("=" * 60)
+        self.parse_log(f"scan start | project='{self.input_folder}'")
+        self.parse_log(f"  mode={mode} | secondary='{sec_val or '(none)'}' | folder_filter='{self.selected_folder_filter or '(none)'}'")
+
         if not self.input_folder or not os.path.isdir(self.input_folder):
             self.debug_print(f"scan_folder(): invalid base '{self.input_folder}'")
+            self.parse_log(f"  ABORT: project folder not found: '{self.input_folder}'")
             return
 
         effective_root = self.input_folder
@@ -704,9 +730,13 @@ class ItemDataEntryUI(tk.Tk):
                 candidate = os.path.join(self.input_folder, sec)
                 if os.path.isdir(candidate):
                     effective_root = candidate
+                    self.parse_log(f"  secondary applied -> scanning inside '{candidate}'")
+                else:
+                    self.parse_log(f"  WARNING: secondary '{sec}' set but folder does not exist: '{candidate}' (falling back to project root)")
 
         if self.psds_in_root_var.get():  # TypeA: PSDs/PSBs/PNGs in root
             self.debug_print("scan_folder(): TypeA mode (PSDs in root)")
+            self.parse_log(f"  TypeA: searching for items directly in '{effective_root}'")
             # First, scan for PSD/PSB files
             item_files = [f for f in os.listdir(effective_root) if f.lower().endswith((".psd", ".psb"))]
             item_files.sort()
@@ -722,8 +752,10 @@ class ItemDataEntryUI(tk.Tk):
 
                 subfolder_path = os.path.join(effective_root, base_name)
                 if not os.path.isdir(subfolder_path):
+                    self.parse_log(f"  SKIP '{item_file}': no item subfolder '{subfolder_path}' (expected prompts at '{os.path.join(subfolder_path, 'prompt')}')")
                     continue
 
+                self.parse_log(f"  ADD '{base_name}': item subfolder '{subfolder_path}', prompts at '{os.path.join(subfolder_path, 'prompt')}'")
                 self._add_item_data(base_name, item_path, png_path, subfolder_path)
                 processed_base_names.add(base_name)
             
@@ -772,6 +804,7 @@ class ItemDataEntryUI(tk.Tk):
             category_subfolders = [f for f in os.listdir(base_parent) if os.path.isdir(os.path.join(base_parent, f))]
             category_subfolders.sort()
 
+            self.parse_log(f"  TypeB: {len(category_subfolders)} category folders under '{base_parent}' -> {category_subfolders}")
             for subfolder in category_subfolders:
                 if self.selected_folder_filter and subfolder != self.selected_folder_filter:
                     continue
@@ -783,20 +816,31 @@ class ItemDataEntryUI(tk.Tk):
                 else:
                     target_folder = os.path.join(base_parent, subfolder)
 
+                self.parse_log(f"  category '{subfolder}': target='{target_folder}' | expected item base name='{expected_base_name}'")
                 if not os.path.isdir(target_folder):
+                    self.parse_log(f"    SKIP: target folder does not exist")
                     continue
 
                 # First, scan for PSD/PSB files
                 item_files = [f for f in os.listdir(target_folder) if f.lower().endswith((".psd", ".psb"))]
+                self.parse_log(f"    PSD/PSB found: {item_files}")
                 processed_base_names = set()
 
                 for item_file in item_files:
                     base_name = os.path.splitext(item_file)[0]
-                    
-                    # FILTER: Only include PSD/PSB files whose base name matches the parent folder name
-                    # e.g., in "fruit/apple/", only "apple.psd" should be shown, not "apple_art.psd"
-                    if base_name != expected_base_name:
+
+                    # An ITEM subfolder named after the base_name with its own prompt folder
+                    # indicates a multi-item folder layout (e.g. an Upscale folder holding many items).
+                    item_prompt_dir = os.path.join(target_folder, base_name)
+                    item_prompt_folder = os.path.join(item_prompt_dir, "prompt")
+                    has_item_prompt = os.path.isdir(item_prompt_folder)
+
+                    # FILTER: include a PSD/PSB if its base name matches the folder name
+                    # (single-item layout, e.g. "fruit/apple/apple.psd") OR it has its own
+                    # item subfolder with a prompt folder (multi-item layout).
+                    if base_name != expected_base_name and not has_item_prompt:
                         self.debug_print(f"scan_folder(): skipping PSD/PSB '{item_file}' - base_name '{base_name}' doesn't match folder '{expected_base_name}'")
+                        self.parse_log(f"    SKIP PSD '{item_file}': base name '{base_name}' != folder '{expected_base_name}' and no '{os.path.join(item_prompt_dir, 'prompt')}'")
                         continue
                     
                     item_path = os.path.join(target_folder, item_file)
@@ -805,14 +849,12 @@ class ItemDataEntryUI(tk.Tk):
                         png_path = None
 
                     # subfolder_path represents the folder that contains the prompt subfolder
-                    # Prefer an ITEM subfolder named after the base_name if present AND it has a prompt folder
-                    item_prompt_dir = os.path.join(target_folder, base_name)
-                    item_prompt_folder = os.path.join(item_prompt_dir, "prompt")
-                    if os.path.isdir(item_prompt_dir) and os.path.isdir(item_prompt_folder):
+                    if has_item_prompt:
                         self.debug_print(f"scan_folder(): using item prompt dir '{item_prompt_dir}' for '{base_name}'")
                         subfolder_path = item_prompt_dir
                     else:
                         subfolder_path = target_folder
+                    self.parse_log(f"    ADD '{base_name}': prompts expected at '{os.path.join(subfolder_path, 'prompt')}'")
                     self._add_item_data(base_name, item_path, png_path, subfolder_path)
                     processed_base_names.add(base_name)
                 
@@ -825,19 +867,23 @@ class ItemDataEntryUI(tk.Tk):
                         if base_name in processed_base_names:
                             continue
                         
-                        # FILTER: Only include PNG files whose base name matches the parent folder name
-                        # e.g., in "fruit/apple/", only "apple.png" should be shown, not "apple_art.png"
-                        if base_name != expected_base_name:
+                        # Check for an item subfolder with its own prompt folder (multi-item layout)
+                        item_prompt_dir = os.path.join(target_folder, base_name)
+                        item_prompt_folder = os.path.join(item_prompt_dir, "prompt")
+                        has_item_prompt = os.path.isdir(item_prompt_folder)
+
+                        # FILTER: include a PNG if its base name matches the folder name
+                        # (single-item layout) OR it has its own item subfolder with a prompt folder.
+                        if base_name != expected_base_name and not has_item_prompt:
                             self.debug_print(f"scan_folder(): skipping PNG '{filename}' - base_name '{base_name}' doesn't match folder '{expected_base_name}'")
+                            self.parse_log(f"    SKIP PNG '{filename}': base name '{base_name}' != folder '{expected_base_name}' and no '{item_prompt_folder}'")
                             continue
                         
                         png_path = os.path.join(target_folder, filename)
-                        # Check for item prompt dir or use target_folder
-                        item_prompt_dir = os.path.join(target_folder, base_name)
-                        item_prompt_folder = os.path.join(item_prompt_dir, "prompt")
-                        if os.path.isdir(item_prompt_dir) and os.path.isdir(item_prompt_folder):
+                        if has_item_prompt:
                             # PNG in parent, prompts in subfolder (e.g., target/item.png + target/item/prompt/)
                             subfolder_path = item_prompt_dir
+                            self.parse_log(f"    ADD '{base_name}' (PNG): prompts expected at '{item_prompt_folder}'")
                             self._add_item_data(base_name, png_path, png_path, subfolder_path)
                             self.debug_print(f"scan_folder(): added PNG-only item '{base_name}' (PNG in parent, prompts in subfolder)")
                         else:
@@ -857,8 +903,13 @@ class ItemDataEntryUI(tk.Tk):
                         # This is an ITEM folder with only prompts (no PSD/PNG)
                         self._add_item_data(expected_base_name, None, None, target_folder)
                         processed_base_names.add(expected_base_name)
+                        self.parse_log(f"    ADD '{expected_base_name}' (prompt-only): prompts at '{prompt_subfolder}'")
                         self.debug_print(f"scan_folder(): added prompt-only item '{expected_base_name}' (no PSD/PNG) - TypeB")
-                    
+                    else:
+                        self.parse_log(f"    NOTHING ADDED for '{expected_base_name}': no matching PSD/PNG and no prompt folder at '{prompt_subfolder}'")
+
+        self.parse_log(f"scan done | {len(self.items_data)} item(s) parsed: {[i['base_name'] for i in self.items_data]}")
+        self.parse_log("=" * 60)
         self.refresh_items_display()
 
     def _add_item_data(self, base_name, psd_path, png_path, subfolder_path):
@@ -872,6 +923,7 @@ class ItemDataEntryUI(tk.Tk):
                 prompt_folder = alt_prompt_folder
             else:
                 self.debug_print(f"_add_item_data('{base_name}'): prompt folder missing under '{subfolder_path}'")
+                self.parse_log(f"      WARNING '{base_name}': no 'prompt' or 'prompts' folder under '{subfolder_path}' - prompt files will read as blank")
         
         # Read prompt files using centralized PROMPT_TYPES config
         item = {

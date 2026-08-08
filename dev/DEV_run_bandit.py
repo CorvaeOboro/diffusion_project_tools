@@ -56,7 +56,7 @@ BANDIT_GUIDANCE = {
         'suggested_fix': 'Replace assert with explicit if/raise for any security or input validation logic.',
     },
     'B110': {
-        'reason': 'Try/Except/Pass detected — exceptions are silently swallowed.',
+        'reason': 'Try/Except/Pass detected - exceptions are silently swallowed.',
         'explanation': (
             'Catching an exception and doing nothing (pass) hides errors that may indicate '
             'security issues, data corruption, or unexpected states. At minimum, log the exception.'
@@ -64,7 +64,7 @@ BANDIT_GUIDANCE = {
         'suggested_fix': 'Add logging in the except block, or handle the specific exception type explicitly.',
     },
     'B301': {
-        'reason': 'Pickle usage detected — deserialization of untrusted data is dangerous.',
+        'reason': 'Pickle usage detected - deserialization of untrusted data is dangerous.',
         'explanation': (
             'pickle.loads() can execute arbitrary code during deserialization. If the pickled '
             'data comes from an untrusted source, an attacker can craft a payload that runs '
@@ -95,7 +95,7 @@ BANDIT_GUIDANCE = {
             'The standard random module uses a Mersenne Twister PRNG which is predictable. '
             'It should not be used for security-sensitive operations like generating tokens, '
             'passwords, or cryptographic keys. For this project\'s tools, this is typically '
-            'informational — random is fine for non-security uses like shuffling test order.'
+            'informational - random is fine for non-security uses like shuffling test order.'
         ),
         'suggested_fix': 'Use secrets module for security-sensitive randomness. For non-security uses, this is safe to ignore.',
     },

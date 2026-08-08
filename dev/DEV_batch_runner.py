@@ -3,7 +3,7 @@ DEV Batch Runner - Orchestrate All DEV Tools Per-Tool
 -----------------------------
 Runs all DEV analysis tools against each tool file, organizing outputs into
 per-tool subfolders inside dev_output/. Each analyzed tool gets its own folder
-containing all analysis reports — validation, testing, linting, dead code,
+containing all analysis reports - validation, testing, linting, dead code,
 security, and dependency review.
 
 Output structure:

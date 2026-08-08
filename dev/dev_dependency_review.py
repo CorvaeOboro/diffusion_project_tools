@@ -6,8 +6,8 @@ unknown), maps import names to installed pip packages with versions, and runs
 pip-audit to detect known vulnerabilities (CVEs) in the dependency chain.
 
 Produces two complementary analyses:
-  1. Import map — which tools use which packages, how many times, installed version
-  2. Vulnerability audit — CVEs from the OSV database via pip-audit, with severity
+  1. Import map - which tools use which packages, how many times, installed version
+  2. Vulnerability audit - CVEs from the OSV database via pip-audit, with severity
      and fix versions
 
 Output follows the same --format json/txt pattern as all other DEV tools.

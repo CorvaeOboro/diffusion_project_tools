@@ -1,4 +1,4 @@
-# Tests — Structure, Conventions & Running
+# Tests - Structure, Conventions & Running
 
 Automated **pytest** test suites for the tools in `tools/`. Tests live outside the tool
 source files to keep tool line counts minimal while maintaining capability verification
@@ -29,9 +29,9 @@ tests/
 | Item | Convention | Example |
 |------|-----------|---------|
 | **Test subfolder** | Matches tool filename stem exactly | `VIDEO_cursor_removal` |
-| **Test files** | `test_{component}.py` — named after the component tested | `test_template_matcher.py` |
-| **Test classes** | `Test{ClassName}` — matches the class or function group | `TestMultiScaleTemplateMatcher` |
-| **Test methods** | `test_{behavior}` — describes the expected behavior | `test_detect_finds_pattern` |
+| **Test files** | `test_{component}.py` - named after the component tested | `test_template_matcher.py` |
+| **Test classes** | `Test{ClassName}` - matches the class or function group | `TestMultiScaleTemplateMatcher` |
+| **Test methods** | `test_{behavior}` - describes the expected behavior | `test_detect_finds_pattern` |
 
 Subfolder names mirror the `dev/dev_output/` convention so that test reports land in the
 same per-tool folder as linter, bandit, and vulture reports.
@@ -81,7 +81,7 @@ analysis reports (bandit, linter, vulture).
 
 ---
 
-## Shared Fixtures — `conftest.py`
+## Shared Fixtures - `conftest.py`
 
 Fixtures defined in `tests/conftest.py` are available to all test suites automatically.
 
@@ -113,20 +113,20 @@ The shared `conftest.py` is for truly reusable data: generic frames, temp dirs, 
 
 ### In scope
 
-- **Dataclasses** — construction, field access, equality, edge cases
-- **Pure utility functions** — functions that take inputs and return outputs with no side effects
-- **Algorithm classes** — detection, matching, scoring logic
-- **I/O wrappers** — file/video readers with real (tiny) test fixtures on disk
-- **Edge cases** — out-of-bounds inputs, missing files, empty collections, zero-value parameters
+- **Dataclasses** - construction, field access, equality, edge cases
+- **Pure utility functions** - functions that take inputs and return outputs with no side effects
+- **Algorithm classes** - detection, matching, scoring logic
+- **I/O wrappers** - file/video readers with real (tiny) test fixtures on disk
+- **Edge cases** - out-of-bounds inputs, missing files, empty collections, zero-value parameters
 
 ### Out of scope
 
-- **Tkinter GUI** — requires a display server, platform-dependent, brittle
+- **Tkinter GUI** - requires a display server, platform-dependent, brittle
 - **Methods bound to `self.canvas`, `self.reader`**, or other UI state
-- **Full pipeline integration** — detection→tracking→mask→inpaint end-to-end with real videos
-- **Visual correctness** — we assert shapes, types, and value ranges, not pixel-perfect output
+- **Full pipeline integration** - detection->tracking->mask->inpaint end-to-end with real videos
+- **Visual correctness** - we assert shapes, types, and value ranges, not pixel-perfect output
 
-See `notes/project_structure_decisions.md` §5 for the full rationale and rejected alternatives.
+See `notes/project_structure_decisions.md` (section)5 for the full rationale and rejected alternatives.
 
 ---
 
@@ -143,13 +143,13 @@ See `notes/project_structure_decisions.md` §5 for the full rationale and reject
 
 ### Test design guidelines
 
-- **Use structured (non-uniform) test data** for correlation-based algorithms — uniform
+- **Use structured (non-uniform) test data** for correlation-based algorithms - uniform
   patches are degenerate inputs for `TM_CCOEFF_NORMED` and similar methods
-- **Keep fixtures small** — tiny frames (100×200), short videos (5 frames), small templates.
+- **Keep fixtures small** - tiny frames (100×200), short videos (5 frames), small templates.
   Tests should complete in under 1 second total per suite
-- **Assert behavior, not implementation** — test that detection returns a bbox near the
+- **Assert behavior, not implementation** - test that detection returns a bbox near the
   expected location, not that it calls `cv2.matchTemplate` with specific parameters
-- **Test edge cases explicitly** — negative indices, zero-size inputs, missing files,
+- **Test edge cases explicitly** - negative indices, zero-size inputs, missing files,
   out-of-bounds coordinates. These are where bugs hide
 
 ---
@@ -162,4 +162,4 @@ See `notes/project_structure_decisions.md` §5 for the full rationale and reject
 | `numpy` | Array creation for test fixtures |
 | `opencv-python-headless` | Image/video operations without GUI dependencies |
 
-These are dev-only dependencies — not required for running the tools themselves.
+These are dev-only dependencies - not required for running the tools themselves.

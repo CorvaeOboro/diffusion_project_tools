@@ -22,6 +22,10 @@ example a 6gb video took 20 min to crop a small section of a few seconds
 VERSION::20251002
 """
 import os
+import shutil
+import subprocess
+import tempfile
+import threading
 import cv2
 import numpy as np
 import tkinter as tk
@@ -38,10 +42,17 @@ DEFAULT_DELAY_MS = 33
 DEFAULT_FIRST_DELAY_MS = 0
 DEFAULT_LAST_DELAY_MS = 0
 DEFAULT_GIF_COLORS = 256
-DEFAULT_GIF_OPTIMIZE = False
+DEFAULT_GIF_OPTIMIZE = True
 DEFAULT_GIF_DITHER = False
-DEFAULT_WEBP_QUALITY = 95
-DEFAULT_WEBP_LOSSLESS = True
+DEFAULT_WEBP_QUALITY = 80
+DEFAULT_WEBP_LOSSLESS = False
+DEFAULT_WEBP_METHOD = 6        # 0..6, higher = smaller file but slower encode
+DEFAULT_OUTPUT_FPS = 0         # 0 = keep source FPS (no frame dropping)
+DEFAULT_MAX_WIDTH = 0          # 0 = keep source width (no downscale)
+
+# Memory safety: maximum total bytes of decoded RGB frames to hold in RAM
+# during an export before we stop accumulating to avoid crashing. ~2 GB.
+MAX_EXPORT_BYTES = 2 * 1024 * 1024 * 1024
 
 class VideoToGifCropper:
     def __init__(self, root):
@@ -200,7 +211,7 @@ class VideoToGifCropper:
         # Row 4 - Note about range
         row4 = ttk.Frame(controls)
         row4.pack(side=tk.TOP, fill=tk.X, padx=6, pady=(0, 6))
-        ttk.Label(row4, text="Note: Only the Start-End range is analyzed/exported. By default, timing matches original video FPS.").grid(row=0, column=0, sticky=tk.W)
+        ttk.Label(row4, text="Note: Only the Start-End range is analyzed/exported (pre-chopped via ffmpeg if available). Left-drag selects crop; middle-drag moves it.").grid(row=0, column=0, sticky=tk.W)
 
         self.status_label = ttk.Label(controls, text="Open a video to begin.")
         self.status_label.pack(side=tk.LEFT, padx=8, pady=4)
@@ -228,10 +239,24 @@ class VideoToGifCropper:
         self.canvas_guide_h_id = None  # horizontal center guide line
         self.canvas_guide_v_id = None  # vertical center guide line
 
-        # Bind canvas mouse for marquee selection
+        # Middle-mouse move of the existing crop region
+        self.move_start = None       # canvas coords where the move began
+        self.move_orig_rect = None   # crop_rect snapshot at move start
+
+        # Background export state
+        self.is_exporting = False
+        self.cancel_requested = False
+        self.export_thread = None
+
+        # Bind canvas mouse for marquee selection (left button)
         self.canvas.bind("<ButtonPress-1>", self.on_canvas_press)
         self.canvas.bind("<B1-Motion>", self.on_canvas_drag)
         self.canvas.bind("<ButtonRelease-1>", self.on_canvas_release)
+
+        # Bind middle mouse button to move the current crop region
+        self.canvas.bind("<ButtonPress-2>", self.on_canvas_move_press)
+        self.canvas.bind("<B2-Motion>", self.on_canvas_move_drag)
+        self.canvas.bind("<ButtonRelease-2>", self.on_canvas_move_release)
 
         # Bindings: similarity entry + start/end time entries
         self.sim_entry.bind("<Return>", self.on_similarity_entry_commit)
@@ -270,6 +295,25 @@ class VideoToGifCropper:
         ttk.Entry(row6, width=6, textvariable=self.webp_quality_var).grid(row=0, column=5, sticky=tk.W, padx=(2, 8))
         self.webp_lossless_var = tk.BooleanVar(value=bool(DEFAULT_WEBP_LOSSLESS))
         ttk.Checkbutton(row6, text="Lossless", variable=self.webp_lossless_var).grid(row=0, column=6, sticky=tk.W)
+        ttk.Label(row6, text="WebP effort (0-6):").grid(row=0, column=7, sticky=tk.E, padx=(8, 2))
+        self.webp_method_var = tk.IntVar(value=int(DEFAULT_WEBP_METHOD))
+        ttk.Entry(row6, width=4, textvariable=self.webp_method_var).grid(row=0, column=8, sticky=tk.W)
+
+        # Row 7 - Output size reduction (frame rate + scale)
+        row7 = ttk.Frame(controls)
+        row7.pack(side=tk.TOP, fill=tk.X, padx=6, pady=(0, 8))
+        ttk.Label(row7, text="Output FPS (0=source):").grid(row=0, column=0, sticky=tk.W)
+        self.output_fps_var = tk.DoubleVar(value=float(DEFAULT_OUTPUT_FPS))
+        ttk.Entry(row7, width=6, textvariable=self.output_fps_var).grid(row=0, column=1, sticky=tk.W, padx=(2, 8))
+        # Quick-set FPS buttons
+        for i, fps_val in enumerate((10, 12, 15, 20, 24, 30)):
+            ttk.Button(
+                row7, text=str(fps_val), width=3, style="Blue.TButton",
+                command=lambda v=fps_val: self.output_fps_var.set(float(v)),
+            ).grid(row=0, column=2 + i, padx=1)
+        ttk.Label(row7, text="Max width px (0=source):").grid(row=0, column=9, sticky=tk.E, padx=(12, 2))
+        self.max_width_var = tk.IntVar(value=int(DEFAULT_MAX_WIDTH))
+        ttk.Entry(row7, width=7, textvariable=self.max_width_var).grid(row=0, column=10, sticky=tk.W, padx=(2, 8))
 
         # Kick off loop
         self.update_video_loop()
@@ -403,6 +447,69 @@ class VideoToGifCropper:
         else:
             self.status("Crop cleared.")
 
+    def on_canvas_move_press(self, event):
+        # Begin moving the existing crop region with the middle mouse button
+        if self.crop_rect is None or self.last_frame_bgr is None:
+            return
+        self.move_start = (event.x, event.y)
+        self.move_orig_rect = self.crop_rect
+
+    def on_canvas_move_drag(self, event):
+        if self.move_start is None or self.move_orig_rect is None or self.last_frame_bgr is None:
+            return
+        scale = self.render_scale if self.render_scale else 1.0
+        # Canvas delta -> original-frame delta
+        dfx = int(round((event.x - self.move_start[0]) / scale))
+        dfy = int(round((event.y - self.move_start[1]) / scale))
+        fx0, fy0, fx1, fy1 = self.move_orig_rect
+        rect_w = fx1 - fx0
+        rect_h = fy1 - fy0
+        fw = self.last_frame_bgr.shape[1]
+        fh = self.last_frame_bgr.shape[0]
+        # Shift while clamping the whole rectangle inside the frame bounds
+        nfx0 = max(0, min(fw - rect_w, fx0 + dfx))
+        nfy0 = max(0, min(fh - rect_h, fy0 + dfy))
+        self.crop_rect = (nfx0, nfy0, nfx0 + rect_w, nfy0 + rect_h)
+        self._draw_crop_overlay()
+
+    def on_canvas_move_release(self, _event):
+        self.move_start = None
+        self.move_orig_rect = None
+        if self.crop_rect is not None:
+            fx0, fy0, fx1, fy1 = self.crop_rect
+            self.status(f"Crop moved: ({fx0},{fy0})-({fx1},{fy1})")
+
+    def _draw_crop_overlay(self):
+        """Redraw the crop rectangle and center guides from self.crop_rect.
+        Does not touch the underlying frame image, so it is safe to call
+        repeatedly (e.g. while dragging) without advancing playback.
+        """
+        # Remove previous rect and guides
+        for attr in ("canvas_rect_id", "canvas_guide_h_id", "canvas_guide_v_id"):
+            cid = getattr(self, attr)
+            if cid is not None:
+                self.canvas.delete(cid)
+                setattr(self, attr, None)
+        if self.crop_rect is None:
+            return
+        fx0, fy0, fx1, fy1 = self.crop_rect
+        ox, oy = self.render_offset
+        scale = self.render_scale
+        cx0 = int(round(ox + fx0 * scale))
+        cy0 = int(round(oy + fy0 * scale))
+        cx1 = int(round(ox + fx1 * scale))
+        cy1 = int(round(oy + fy1 * scale))
+        self.canvas_rect_id = self.canvas.create_rectangle(cx0, cy0, cx1, cy1, outline="orange", width=2)
+        if self.show_center_guides.get():
+            center_x = (cx0 + cx1) // 2
+            center_y = (cy0 + cy1) // 2
+            self.canvas_guide_h_id = self.canvas.create_line(
+                cx0, center_y, cx1, center_y, fill="cyan", width=1, dash=(4, 4)
+            )
+            self.canvas_guide_v_id = self.canvas.create_line(
+                center_x, cy0, center_x, cy1, fill="cyan", width=1, dash=(4, 4)
+            )
+
     def canvas_to_frame_rect(self, rect_canvas):
         if self.last_frame_bgr is None:
             return None
@@ -492,48 +599,13 @@ class VideoToGifCropper:
         imgtk = ImageTk.PhotoImage(image=pil_bg)
         self.canvas.imgtk = imgtk
         self.canvas.create_image(0, 0, anchor=tk.NW, image=imgtk)
-        # Re-draw crop outline for feedback
-        if self.crop_rect is not None:
-            # Map frame rect to canvas coords for display
-            fx0, fy0, fx1, fy1 = self.crop_rect
-            cx0 = int(round(self.render_offset[0] + fx0 * self.render_scale))
-            cy0 = int(round(self.render_offset[1] + fy0 * self.render_scale))
-            cx1 = int(round(self.render_offset[0] + fx1 * self.render_scale))
-            cy1 = int(round(self.render_offset[1] + fy1 * self.render_scale))
-            # Remove previous rect and guides
-            if self.canvas_rect_id is not None:
-                self.canvas.delete(self.canvas_rect_id)
-                self.canvas_rect_id = None
-            if self.canvas_guide_h_id is not None:
-                self.canvas.delete(self.canvas_guide_h_id)
-                self.canvas_guide_h_id = None
-            if self.canvas_guide_v_id is not None:
-                self.canvas.delete(self.canvas_guide_v_id)
-                self.canvas_guide_v_id = None
-            
-            # Draw crop rectangle
-            self.canvas_rect_id = self.canvas.create_rectangle(cx0, cy0, cx1, cy1, outline="orange", width=2)
-            
-            # Draw center guide lines if enabled
-            if self.show_center_guides.get():
-                # Calculate center positions
-                center_x = (cx0 + cx1) // 2
-                center_y = (cy0 + cy1) // 2
-                # Draw dashed horizontal center line
-                self.canvas_guide_h_id = self.canvas.create_line(
-                    cx0, center_y, cx1, center_y,
-                    fill="cyan", width=1, dash=(4, 4)
-                )
-                # Draw dashed vertical center line
-                self.canvas_guide_v_id = self.canvas.create_line(
-                    center_x, cy0, center_x, cy1,
-                    fill="cyan", width=1, dash=(4, 4)
-                )
+        # Re-draw crop outline + guides for feedback
+        self._draw_crop_overlay()
 
     def on_center_guides_changed(self):
         """Callback when center guides checkbox is toggled."""
-        # Refresh the display to show/hide guides
-        self.show_frame()
+        # Redraw just the overlay (does not advance playback)
+        self._draw_crop_overlay()
 
     def update_current_time_label(self):
         """Update the current position time label."""
@@ -673,7 +745,7 @@ class VideoToGifCropper:
             idx += 1
             cur_frame += 1
             if idx % step == 0:
-                self.status(f"Analyzing… {idx}/{total} frames (range), kept so far: {kept}")
+                self.status(f"Analyzing... {idx}/{total} frames (range), kept so far: {kept}")
                 self.root.update_idletasks()
         cap.release()
         self.lbl_kept.config(text=f"Kept frames: {kept}")
@@ -691,14 +763,38 @@ class VideoToGifCropper:
             return frame
         return frame[y0:y1, x0:x1]
 
+    # ----------------------------- Thread helpers -----------------------------
+    def _post(self, fn):
+        """Schedule a callable to run on the Tk main thread."""
+        try:
+            self.root.after(0, fn)
+        except Exception:
+            pass
+
+    def _post_status(self, msg):
+        self._post(lambda: self.status(msg))
+
+    # ----------------------------- Export -----------------------------
     def export_animation(self):
+        # If an export is already running, treat this click as a cancel request.
+        if self.is_exporting:
+            self.cancel_requested = True
+            self.status("Cancelling export...")
+            return
+
         if not self.cap or not self.cap.isOpened():
             self.status("No video open.")
             return
+
+        path = self._current_video_path()
+        if not path:
+            self.status("Export: video path unavailable.")
+            return
+
         # Choose path
         initial_ext = ".gif" if self.output_type.get() == "GIF" else ".webp"
         filetypes = [("GIF", "*.gif"), ("WebP", "*.webp"), ("All", "*.*")]
-        out_path = filedialog.asksaveasfilename(defaultextension=initial_ext, filetypes=filetypes, title="Save animation as…")
+        out_path = filedialog.asksaveasfilename(defaultextension=initial_ext, filetypes=filetypes, title="Save animation as...")
         if not out_path:
             return
         # Ensure extension matches selection
@@ -709,66 +805,11 @@ class VideoToGifCropper:
         if fmt == "WEBP" and ext != ".webp":
             out_path += ".webp"
 
-        # Reopen to process
-        path = self._current_video_path()
-        cap = cv2.VideoCapture(path)
-        if not cap.isOpened():
-            self.status("Export: cannot re-open video.")
-            return
-
-        frames_pil = []
-        last_kept = None
-        thresh = float(self.sim_thresh.get()) / 100.0
-
-        # Time range to frames
+        # Snapshot all parameters on the main thread (Tk vars are not
+        # thread-safe to read from a worker thread).
         duration = self.frame_count / self.fps if self.fps > 0 else 0
         start_s = max(0.0, min(duration, float(self.start_time_var.get()))) if duration > 0 else 0.0
         end_s = max(0.0, min(duration, float(self.end_time_var.get()))) if duration > 0 else 0.0
-        start_f = int(round(start_s * self.fps))
-        end_f = int(round(end_s * self.fps))
-        if end_f <= start_f:
-            end_f = start_f
-        cap.set(cv2.CAP_PROP_POS_FRAMES, start_f)
-
-        total = max(0, end_f - start_f + 1)
-        idx = 0
-        cur_frame = start_f
-        while cur_frame <= end_f:
-            ret, frame = cap.read()
-            if not ret:
-                break
-            crop_frame = self.apply_crop(frame)
-            keep = False
-            if last_kept is None:
-                keep = True
-            else:
-                d = self._compute_diff(crop_frame, last_kept)
-                keep = d >= thresh
-            if keep:
-                last_kept = crop_frame
-                # Convert BGR->RGB and to PIL
-                rgb = cv2.cvtColor(crop_frame, cv2.COLOR_BGR2RGB)
-                pil = Image.fromarray(rgb)
-                frames_pil.append(pil)
-            idx += 1
-            cur_frame += 1
-            if idx % 50 == 0:
-                self.status(f"Exporting… processed {idx}/{total} frames, kept {len(frames_pil)}")
-                self.root.update_idletasks()
-        cap.release()
-
-        if not frames_pil:
-            self.status("No frames to export (threshold too high?).")
-            return
-
-        # Timing
-        if self.use_total_time.get():
-            total_ms = max(1, int(self.total_time_var.get() * 1000))
-            delay_ms = max(1, int(round(total_ms / max(1, len(frames_pil)))))
-        else:
-            delay_ms = max(1, int(self.delay_ms_var.get()))
-
-        # Per-frame durations with first/last EXTRA delays (added to base delay)
         try:
             first_extra_ms = int(self.first_delay_ms_var.get())
         except Exception:
@@ -777,33 +818,257 @@ class VideoToGifCropper:
             last_extra_ms = int(self.last_delay_ms_var.get())
         except Exception:
             last_extra_ms = 0
+        try:
+            target_fps = float(self.output_fps_var.get())
+        except Exception:
+            target_fps = 0.0
+        try:
+            max_width = int(self.max_width_var.get())
+        except Exception:
+            max_width = 0
+        try:
+            webp_method = max(0, min(6, int(self.webp_method_var.get())))
+        except Exception:
+            webp_method = DEFAULT_WEBP_METHOD
+        params = {
+            "fmt": fmt,
+            "thresh": float(self.sim_thresh.get()) / 100.0,
+            "fps": self.fps,
+            "start_s": start_s,
+            "end_s": end_s,
+            "crop_rect": self.crop_rect,
+            "use_total_time": bool(self.use_total_time.get()),
+            "total_time": float(self.total_time_var.get()),
+            "delay_ms": int(self.delay_ms_var.get()),
+            "first_extra_ms": first_extra_ms,
+            "last_extra_ms": last_extra_ms,
+            "target_fps": target_fps,
+            "max_width": max_width,
+            "gif_colors": int(self.gif_colors_var.get()),
+            "gif_optimize": bool(self.gif_optimize_var.get()),
+            "gif_dither": bool(self.gif_dither_var.get()),
+            "webp_quality": int(self.webp_quality_var.get()),
+            "webp_lossless": bool(self.webp_lossless_var.get()),
+            "webp_method": webp_method,
+        }
+
+        # Launch background worker so the UI stays responsive.
+        self.is_exporting = True
+        self.cancel_requested = False
+        self.btn_export.config(text="Cancel Export")
+        self.export_thread = threading.Thread(
+            target=self._export_worker, args=(path, out_path, params), daemon=True
+        )
+        self.export_thread.start()
+
+    def _prepare_segment(self, path, start_s, end_s, fps):
+        """Fast preliminary chop of only the selected time range.
+
+        Returns (segment_path, is_temp). When ffmpeg is available we extract
+        just the requested range to a temp file (fast seek + re-encode), so
+        only the relevant part of a large video is ever decoded. If ffmpeg is
+        not available, the original path is returned and the caller falls back
+        to frame seeking on the full file.
+        """
+        if end_s <= start_s:
+            return path, False
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            return path, False
+        dur = max(0.001, end_s - start_s)
+        suffix = os.path.splitext(path)[1] or ".mp4"
+        if suffix.lower() not in (".mp4", ".mkv", ".mov", ".avi", ".webm"):
+            suffix = ".mp4"
+        fd, tmp_path = tempfile.mkstemp(suffix=suffix, prefix="vgc_seg_")
+        os.close(fd)
+        # -ss before -i = fast (keyframe) seek to near the start; re-encoding
+        # with the trim guarantees frame-accurate output for the chosen range.
+        cmd = [
+            ffmpeg, "-y",
+            "-ss", f"{start_s:.3f}",
+            "-i", path,
+            "-t", f"{dur:.3f}",
+            "-an",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16",
+            "-pix_fmt", "yuv420p",
+            tmp_path,
+        ]
+        try:
+            self._post_status("Pre-chopping selected range with ffmpeg...")
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            if os.path.exists(tmp_path) and os.path.getsize(tmp_path) > 0:
+                return tmp_path, True
+        except Exception as e:
+            self._post_status(f"ffmpeg pre-chop failed ({e}); falling back to seek.")
+        try:
+            os.remove(tmp_path)
+        except Exception:
+            pass
+        return path, False
+
+    @staticmethod
+    def _crop_with_rect(frame, rect):
+        if rect is None:
+            return frame
+        x0, y0, x1, y1 = rect
+        x0 = max(0, min(frame.shape[1] - 1, x0))
+        x1 = max(1, min(frame.shape[1], x1))
+        y0 = max(0, min(frame.shape[0] - 1, y0))
+        y1 = max(1, min(frame.shape[0], y1))
+        if x1 <= x0 + 1 or y1 <= y0 + 1:
+            return frame
+        return frame[y0:y1, x0:x1]
+
+    def _export_worker(self, src_path, out_path, p):
+        seg_path = src_path
+        is_temp = False
+        cap = None
+        try:
+            seg_path, is_temp = self._prepare_segment(src_path, p["start_s"], p["end_s"], p["fps"])
+            cap = cv2.VideoCapture(seg_path)
+            if not cap.isOpened():
+                self._post_status("Export: cannot open video for processing.")
+                return
+
+            if is_temp:
+                # Temp segment already contains only the wanted range.
+                start_f = 0
+                seg_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+                end_f = (seg_count - 1) if seg_count > 0 else (10 ** 9)
+            else:
+                start_f = int(round(p["start_s"] * p["fps"]))
+                end_f = int(round(p["end_s"] * p["fps"]))
+                if end_f <= start_f:
+                    end_f = start_f
+                cap.set(cv2.CAP_PROP_POS_FRAMES, start_f)
+
+            # Frame-rate decimation: sample frames so output approximates the
+            # target FPS, which directly reduces frame count and file size.
+            src_fps = p["fps"] if p["fps"] and p["fps"] > 0 else 30.0
+            target_fps = p["target_fps"]
+            if target_fps and 0 < target_fps < src_fps:
+                sample_interval = src_fps / target_fps
+            else:
+                sample_interval = 1.0
+            max_width = p["max_width"]
+
+            frames_pil = []
+            last_kept = None
+            thresh = p["thresh"]
+            total = max(0, end_f - start_f + 1)
+            total_bytes = 0
+            idx = 0
+            cur_frame = start_f
+            next_sample = 0.0
+            hit_mem_limit = False
+            while cur_frame <= end_f:
+                if self.cancel_requested:
+                    self._post_status("Export cancelled by user.")
+                    return
+                ret, frame = cap.read()
+                if not ret:
+                    break
+                # Decide whether this frame is sampled for the target FPS.
+                if idx + 1e-9 < next_sample:
+                    idx += 1
+                    cur_frame += 1
+                    continue
+                next_sample += sample_interval
+
+                crop_frame = self._crop_with_rect(frame, p["crop_rect"])
+                # Downscale to max width (preserve aspect) to shrink output.
+                if max_width and max_width > 0 and crop_frame.shape[1] > max_width:
+                    new_h = max(1, int(round(crop_frame.shape[0] * max_width / crop_frame.shape[1])))
+                    crop_frame = cv2.resize(crop_frame, (max_width, new_h), interpolation=cv2.INTER_AREA)
+                keep = last_kept is None or self._compute_diff(crop_frame, last_kept) >= thresh
+                if keep:
+                    last_kept = crop_frame
+                    frame_bytes = crop_frame.shape[0] * crop_frame.shape[1] * 3
+                    if total_bytes + frame_bytes > MAX_EXPORT_BYTES:
+                        hit_mem_limit = True
+                        break
+                    total_bytes += frame_bytes
+                    rgb = cv2.cvtColor(crop_frame, cv2.COLOR_BGR2RGB)
+                    frames_pil.append(Image.fromarray(rgb))
+                idx += 1
+                cur_frame += 1
+                if idx % 25 == 0:
+                    self._post_status(
+                        f"Exporting... processed {idx}/{total} frames, kept {len(frames_pil)} "
+                        f"({total_bytes / (1024 * 1024):.0f} MB)"
+                    )
+            cap.release()
+            cap = None
+
+            if hit_mem_limit:
+                self._post_status(
+                    f"Memory limit reached at {len(frames_pil)} frames; exporting what was collected. "
+                    f"Narrow the time range or crop region for the full clip."
+                )
+
+            if not frames_pil:
+                self._post_status("No frames to export (threshold too high or range empty?).")
+                return
+
+            self._save_frames(frames_pil, out_path, p)
+        except Exception as e:
+            self._post_status(f"Export failed: {e}")
+        finally:
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception:
+                    pass
+            if is_temp and seg_path != src_path:
+                try:
+                    os.remove(seg_path)
+                except Exception:
+                    pass
+            self._post(self._finish_export)
+
+    def _finish_export(self):
+        self.is_exporting = False
+        self.cancel_requested = False
+        self.btn_export.config(text="Export GIF/WebP")
+
+    def _save_frames(self, frames_pil, out_path, p):
+        # Timing. Priority: explicit total time > target output FPS > manual delay.
+        if p["use_total_time"]:
+            total_ms = max(1, int(p["total_time"] * 1000))
+            delay_ms = max(1, int(round(total_ms / max(1, len(frames_pil)))))
+        elif p["target_fps"] and p["target_fps"] > 0:
+            # Keep real-time playback after frame dropping.
+            delay_ms = max(1, int(round(1000.0 / p["target_fps"])))
+        else:
+            delay_ms = max(1, int(p["delay_ms"]))
+
         durations = [delay_ms for _ in range(len(frames_pil))]
         if durations:
-            durations[0] = max(1, delay_ms + first_extra_ms)
+            durations[0] = max(1, delay_ms + p["first_extra_ms"])
             if len(durations) > 1:
-                durations[-1] = max(1, delay_ms + last_extra_ms)
+                durations[-1] = max(1, delay_ms + p["last_extra_ms"])
 
-        # Save
+        self._post_status(f"Encoding {len(frames_pil)} frames to {p['fmt']}...")
         try:
-            if self.output_type.get() == "GIF":
-                # Apply quantization according to settings
-                colors = max(2, min(256, int(self.gif_colors_var.get())))
-                dither_flag = Image.FLOYDSTEINBERG if bool(self.gif_dither_var.get()) else Image.NONE
-                optimized = bool(self.gif_optimize_var.get())
-                frames_q = [frm.convert("RGB").quantize(colors=colors, method=Image.MEDIANCUT, dither=dither_flag) for frm in frames_pil]
+            if p["fmt"] == "GIF":
+                colors = max(2, min(256, int(p["gif_colors"])))
+                dither_flag = Image.FLOYDSTEINBERG if p["gif_dither"] else Image.NONE
+                frames_q = [
+                    frm.convert("RGB").quantize(colors=colors, method=Image.MEDIANCUT, dither=dither_flag)
+                    for frm in frames_pil
+                ]
                 frames_q[0].save(
                     out_path,
                     save_all=True,
                     append_images=frames_q[1:],
-                    optimize=optimized,
-                    loop=0,  # forever loop
+                    optimize=bool(p["gif_optimize"]),
+                    loop=0,
                     duration=durations,
                     disposal=2,
                 )
             else:
-                # Animated WebP
-                quality = max(1, min(100, int(self.webp_quality_var.get())))
-                lossless = bool(self.webp_lossless_var.get())
+                quality = max(1, min(100, int(p["webp_quality"])))
+                method = max(0, min(6, int(p.get("webp_method", DEFAULT_WEBP_METHOD))))
                 frames_pil[0].save(
                     out_path,
                     format="WEBP",
@@ -811,13 +1076,21 @@ class VideoToGifCropper:
                     append_images=frames_pil[1:],
                     loop=0,
                     duration=durations,
-                    method=6,
-                    lossless=lossless,
+                    method=method,
+                    lossless=bool(p["webp_lossless"]),
                     quality=quality,
                 )
-            self.status(f"Saved: {out_path} | frames={len(frames_pil)}, base_delay={delay_ms} ms, first={durations[0]} ms, last={durations[-1]} ms")
+            try:
+                size_mb = os.path.getsize(out_path) / (1024 * 1024)
+                size_str = f", size={size_mb:.1f} MB"
+            except Exception:
+                size_str = ""
+            self._post_status(
+                f"Saved: {out_path} | frames={len(frames_pil)}, base_delay={delay_ms} ms, "
+                f"first={durations[0]} ms, last={durations[-1]} ms{size_str}"
+            )
         except Exception as e:
-            self.status(f"Export failed: {e}")
+            self._post_status(f"Export save failed: {e}")
 
     def _current_video_path(self):
         # OpenCV doesn't store path; we re-query by asking user to re-open path isn't ideal.

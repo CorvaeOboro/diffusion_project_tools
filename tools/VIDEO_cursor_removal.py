@@ -423,7 +423,7 @@ class VideoCursorRemovalApp:
         inpaint_inner = add_section("INPAINT", HEADER_PURPLE, 1, 2)
         final_inner = add_section("FINAL", HEADER_PURPLE, 1, 3)
 
-        # Grid placement helper — returns a place() closure for a given parent frame
+        # Grid placement helper - returns a place() closure for a given parent frame
         def _grid_placer(parent, maxc=4, pady=2):
             state = [0, 0]  # [row, col]
             def place(w, colspan=1):
@@ -688,7 +688,7 @@ class VideoCursorRemovalApp:
                     det_score = det.score
                 if bbox is not None:
                     draw_bbox(vis, bbox, (0, 255, 255), f"DET {det_score:.2f}" if det_score is not None else "DET")
-        # Overlay mask (trueform preferred) — only in SOURCE mode, no auto-inpaint
+        # Overlay mask (trueform preferred) - only in SOURCE mode, no auto-inpaint
         saved_any = False
         if pmode == "SOURCE" and (self.cur_frame_idx not in self.good_frames) and self.show_mask.get() and bbox is not None:
             # Prefer saved mask for current frame

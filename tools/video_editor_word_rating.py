@@ -6,13 +6,18 @@ VIDEO EDITOR WORD BASED RATING SYSTEM
 TRANSCRIPTION
 - Analyze audio using Vosk to auto-flag filler words ("uh", "um", "you know", "basically") as 'bad' regions
 - load transcriptions from .SRT , or from copied transcription text 
-- transcribed words are shown below , like descrypt enables editing of the video by cutting words , right click words to remove , click to approve
+- transcribed words are shown below , enables editing of the video by cutting words ,
+ right click words to remove , click to approve
 
 CONTROLS
 - middle mouse click to jump to a place on the timeline
 - left click = mark good section , right click = mark bad section
 - spacebar will play or stop video playback
-- consider a cumulative rating for sections with a quick input like up or down arrow , these rough indicators could be useful in finding places to cut based on a threshold . as well could indicate a highlight or very important moment 
+- consider a cumulative rating for sections with a quick input like up or down arrow ,
+these rough indicators could be useful in finding places to cut based on a threshold . 
+as well could indicate a highlight or very important moment 
+
+
 """
 
 import os

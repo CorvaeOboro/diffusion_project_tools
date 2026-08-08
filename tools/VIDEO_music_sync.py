@@ -243,7 +243,7 @@ class DropLineEdit(QtWidgets.QLineEdit):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self._exts = tuple(e.lower() for e in (exts or ()))
-        self.setPlaceholderText(f'Drop {name} here or click Browse…')
+        self.setPlaceholderText(f'Drop {name} here or click Browse...')
 
     def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():
@@ -402,14 +402,14 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         inputs_layout = QtWidgets.QGridLayout(grp_inputs)
 
         self.ed_video = DropLineEdit(name='video (.mp4/.mov/.mkv)', exts=('.mp4', '.mov', '.mkv', '.avi'))
-        self.btn_video = QtWidgets.QPushButton('Browse…')
+        self.btn_video = QtWidgets.QPushButton('Browse...')
         self.btn_video.clicked.connect(self.browse_video)
 
         self.ed_audio = DropLineEdit(
             name='audio or video (.wav/.mp3/.flac/.m4a/.aac or .mp4/.mov/.mkv/.avi/.webm)',
             exts=('.wav', '.mp3', '.flac', '.m4a', '.aac', '.mp4', '.mov', '.mkv', '.avi', '.webm')
         )
-        self.btn_audio = QtWidgets.QPushButton('Browse…')
+        self.btn_audio = QtWidgets.QPushButton('Browse...')
         self.btn_audio.clicked.connect(self.browse_audio)
 
         inputs_layout.addWidget(QtWidgets.QLabel('Video'), 0, 0)
@@ -427,11 +427,11 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         out_layout = QtWidgets.QGridLayout(grp_output)
 
         self.ed_out = DropLineEdit(name='output video (.mp4)', exts=('.mp4',))
-        self.btn_out = QtWidgets.QPushButton('Browse…')
+        self.btn_out = QtWidgets.QPushButton('Browse...')
         self.btn_out.clicked.connect(self.browse_out)
 
         self.ed_report = DropLineEdit(name='optional report (.json)', exts=('.json',))
-        self.btn_report = QtWidgets.QPushButton('Browse…')
+        self.btn_report = QtWidgets.QPushButton('Browse...')
         self.btn_report.clicked.connect(self.browse_report)
 
         out_layout.addWidget(QtWidgets.QLabel('Output Video'), 0, 0)
@@ -564,7 +564,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         playback_layout.addWidget(self.spin_playhead)
         
         # Play button
-        self.btn_play = QtWidgets.QPushButton('▶ Play')
+        self.btn_play = QtWidgets.QPushButton('> Play')
         self.btn_play.clicked.connect(self.start_playback)
         self.btn_play.setStyleSheet("""
             QPushButton {
@@ -681,7 +681,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         
         # Run button row
         run_layout = QtWidgets.QHBoxLayout()
-        self.btn_start = QtWidgets.QPushButton('▶ Run Sync Search')
+        self.btn_start = QtWidgets.QPushButton('> Run Sync Search')
         self.btn_start.clicked.connect(self.on_start)
         self.btn_start.setStyleSheet("""
             QPushButton {
@@ -787,7 +787,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         # Log
         self.txt_log = QtWidgets.QTextEdit()
         self.txt_log.setReadOnly(True)
-        self.txt_log.setPlaceholderText('Logs will appear here…')
+        self.txt_log.setPlaceholderText('Logs will appear here...')
         layout.addWidget(self.txt_log, 1)
 
     def browse_video(self):
@@ -858,7 +858,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         }
 
         self.txt_log.clear()
-        self.lbl_status.setText('Running…')
+        self.lbl_status.setText('Running...')
         self.lbl_status.setStyleSheet('color: #0a0;')
         self.btn_start.setEnabled(False)
 
@@ -1711,7 +1711,7 @@ def sync_audio_to_video(
     target_audio_waveform, _, _ = load_audio_from_any(target_audio_path, sr)
     
     # Apply offset and export
-    print("[PROCESS] Applying offset and matching duration…")
+    print("[PROCESS] Applying offset and matching duration...")
     target_audio_time_aligned_waveform = apply_offset(target_audio_waveform, sr, result.final_offset_s)
     target_audio_final_waveform = trim_or_pad_to_duration(target_audio_time_aligned_waveform, sr, video_duration_seconds)
 

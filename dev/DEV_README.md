@@ -1,7 +1,7 @@
 # DEV Tools - Development, Maintenance & Testing
 
 Tools specific to the **development, maintenance, and testing** of the sd_project_tools project.
-These are NOT end-user tools — they monitor, validate, visualize, and document the toolset during development.
+These are NOT end-user tools - they monitor, validate, visualize, and document the toolset during development.
 
 All DEV tools support CLI execution with `--format json` or `--format txt` output, enabling batch runs
 whose results can be reviewed later in `dev/dev_output/` or consumed by other automated systems.
@@ -10,7 +10,7 @@ whose results can be reviewed later in `dev/dev_output/` or consumed by other au
 
 ## Table of Contents
 
-- [Quick Start — Batch Runners](#quick-start--batch-runners)
+- [Quick Start - Batch Runners](#quick-start--batch-runners)
 - [Batch CLI Workflow](#batch-cli-workflow)
   - [DEV_batch_runner.py](#dev_batch_runnerpy)
   - [DEV_run_tests.py](#dev_run_testspy)
@@ -30,11 +30,11 @@ whose results can be reviewed later in `dev/dev_output/` or consumed by other au
 
 ---
 
-## Quick Start — Batch Runners
+## Quick Start - Batch Runners
 
 The fastest way to run **all analyses** and **all tests** across every tool:
 
-### DEV_batch_runner.py — All Analyses
+### DEV_batch_runner.py - All Analyses
 
 Single-command orchestrator that runs every DEV analysis (validation, testing, linting, vulture,
 bandit, dependency review) against each tool file, organizing outputs into per-tool dated subfolders.
@@ -48,7 +48,7 @@ python dev/DEV_batch_runner.py --skip dep_review          # skip slow CVE audit
 python dev/DEV_batch_runner.py --only validator vulture    # specific analyses only
 ```
 
-### DEV_run_tests.py — All Pytest Suites
+### DEV_run_tests.py - All Pytest Suites
 
 Discovers and runs every pytest test suite from `tests/`, producing per-tool dated reports.
 
@@ -59,7 +59,7 @@ python dev/DEV_run_tests.py --tool VIDEO_cursor_removal  # test one tool
 python dev/DEV_run_tests.py --verbose                    # show full pytest output live
 ```
 
-### DEV_summary_report.py — Priority Dashboard
+### DEV_summary_report.py - Priority Dashboard
 
 Reads the latest batch reports for every tool and produces a **priority-ranked summary table**
 showing which tools need the most refactoring attention. Replaces ad-hoc one-liner queries.
@@ -263,7 +263,7 @@ python dev/dev_dependency_review.py --tool video_combine.py --format json --quie
 ## Tool Metadata Schema
 
 Each tool in `/tools/` uses a **module-level docstring** as its metadata source.
-The docstring is the single source of truth — the DEV tools parse it to extract metadata
+The docstring is the single source of truth - the DEV tools parse it to extract metadata
 for dashboards, validation, documentation, website generation, and reporting.
 
 ### Overview Table
@@ -283,7 +283,7 @@ for dashboards, validation, documentation, website generation, and reporting.
 
 The **first non-empty line** of the module docstring. By convention this should be UPPERCASE.
 
-**Why it matters:** The title is the primary display name of the tool across every surface —
+**Why it matters:** The title is the primary display name of the tool across every surface -
 the dashboard table, website catalog, documentation pages, and all validation reports. Without
 a title the tool appears as `(none)` and cannot be identified by name in any output.
 
@@ -328,7 +328,7 @@ Tracks **when the tool was last meaningfully modified**, formatted as an 8-digit
 4. Generating changelogs and release notes
 
 Use the date of the last meaningful code change, or the last pushed datetime.
-The format must be exactly 8 digits (`YYYYMMDD`) with no separators — this strict format
+The format must be exactly 8 digits (`YYYYMMDD`) with no separators - this strict format
 enables automated sorting, comparison, and staleness detection.
 
 **Format:** `VERSION::YYYYMMDD` on its own line inside the docstring.
@@ -347,14 +347,14 @@ quickly filter which tools are production-ready vs. experimental.
 
 **Why it matters:** Without a STATUS, the tool's reliability is ambiguous. The dashboard, website
 badges, and CI reports all depend on matching these exact values for filtering and display.
-Free-form status descriptions are not supported — use the description text or a TODO section
+Free-form status descriptions are not supported - use the description text or a TODO section
 for additional context.
 
 **Valid values:**
 
 | Value | Meaning |
 |-------|---------|
-| `wip` | Work in progress — not yet functional or reliable |
+| `wip` | Work in progress - not yet functional or reliable |
 | `working` | Functional and usable, may have minor issues |
 | `stable` | Tested, reliable, considered production-ready |
 | `deprecated` | No longer maintained, may be removed in the future |
@@ -434,7 +434,7 @@ STATUS::working
 ### DEV_tools_metadata_validator.py
 
 Validates tool Python files for proper **docstring metadata**. This is the foundation library
-that other DEV tools import from — it provides the `ToolMetadataValidator` class, `ToolMetadata`
+that other DEV tools import from - it provides the `ToolMetadataValidator` class, `ToolMetadata`
 dataclass, and `ValidationIssue` model used across the entire dev toolchain.
 
 **What it checks:**
@@ -512,10 +512,10 @@ Visual **tkinter dark-themed dashboard** for reviewing all tool metadata at a gl
 - Filter dropdown: All, Has Errors, Has Warnings, Clean, Missing VERSION, Missing STATUS, Has TODO, WIP, Working, Stable
 - Live search by filename, title, or description
 - Detail panel with four tabs:
-  - **Overview** — file path, title, version, status, code stats, TODO text, features text, meta fields
-  - **Docstring** — full raw docstring text
-  - **Issues** — all validation issues with severity and field
-  - **Imports** — unique imports list with duplicate markers
+  - **Overview** - file path, title, version, status, code stats, TODO text, features text, meta fields
+  - **Docstring** - full raw docstring text
+  - **Issues** - all validation issues with severity and field
+  - **Imports** - unique imports list with duplicate markers
 - Summary statistics bar: total tools, total lines, classes, functions, error count, warning count
 - Action buttons: Refresh, Run Validator (saves report), Run Linters, Run Tests, Open in Editor
 - Opens selected tool in VS Code or the system default editor
@@ -604,11 +604,11 @@ view of complexity and organization.
 4. Renders to a 1600x900 PNG image with a dark background
 
 **Color scheme:**
-- **Blue** — Classes
-- **Green** — Module-level functions
-- **Purple** — Methods (inside classes)
-- **Yellow** — Large/important methods (>50 lines)
-- **Gray** — Small utility functions (<10 lines)
+- **Blue** - Classes
+- **Green** - Module-level functions
+- **Purple** - Methods (inside classes)
+- **Yellow** - Large/important methods (>50 lines)
+- **Gray** - Small utility functions (<10 lines)
 
 **Title bar** on each image shows the tool name, VERSION, STATUS, class count, function count,
 and approximate total lines.
@@ -637,10 +637,10 @@ Generates **documentation and a website catalog page** from tool metadata, group
 by their filename prefix category.
 
 **What it produces:**
-- `dev/dev_output/tools_catalog.html` — A dark-themed HTML page listing all tools with titles,
+- `dev/dev_output/tools_catalog.html` - A dark-themed HTML page listing all tools with titles,
   descriptions, version badges, status badges, and links to the GitHub source files.
   Tools are grouped by category with summary statistics.
-- `dev/dev_output/tools_catalog.md` — A Markdown catalog with tables per category, suitable
+- `dev/dev_output/tools_catalog.md` - A Markdown catalog with tables per category, suitable
   for inclusion in a README or wiki.
 
 **Category mapping by filename prefix:**
@@ -742,7 +742,7 @@ python dev/DEV_run_linters.py --format json --quiet               # json to file
 functions, classes, imports, variables, methods, attributes, properties, and unreachable code
 via static analysis.
 
-Vulture assigns a **confidence value** (60–100%) to each finding:
+Vulture assigns a **confidence value** (60-100%) to each finding:
 
 | Confidence | Code types |
 |------------|------------|
