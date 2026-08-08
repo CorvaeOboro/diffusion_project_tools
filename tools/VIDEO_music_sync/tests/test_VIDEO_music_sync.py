@@ -11,9 +11,6 @@ import argparse
 import pytest
 import numpy as np
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 
@@ -28,7 +25,7 @@ for mod_name in [
 ]:
     sys.modules.setdefault(mod_name, MagicMock())
 
-from tools.VIDEO_music_sync import (
+from VIDEO_music_sync import (
     SyncPoint,
     SyncResult,
     apply_offset,

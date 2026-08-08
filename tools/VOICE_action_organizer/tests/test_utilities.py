@@ -10,9 +10,6 @@ import sys
 import json
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 # We need to mock the heavy third-party imports before importing the module
 from unittest.mock import MagicMock, patch
@@ -43,11 +40,11 @@ def mock_third_party(monkeypatch):
 def _import_module():
     """Import voice_action_organizer after mocks are in place."""
     import importlib
-    if 'tools.voice_action_organizer' in sys.modules:
-        importlib.reload(sys.modules['tools.voice_action_organizer'])
+    if 'VOICE_action_organizer' in sys.modules:
+        importlib.reload(sys.modules['VOICE_action_organizer'])
     else:
-        importlib.import_module('tools.voice_action_organizer')
-    return sys.modules['tools.voice_action_organizer']
+        importlib.import_module('VOICE_action_organizer')
+    return sys.modules['VOICE_action_organizer']
 
 
 # ==================== str_to_bool ====================

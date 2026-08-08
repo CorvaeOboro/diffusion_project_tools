@@ -123,13 +123,13 @@ class VideoToGifCropper:
         self.btn_open = ttk.Button(row1, text="Open Video", style="Green.TButton", command=self.open_video)
         self.btn_open.grid(row=0, column=0, padx=4, pady=2)
 
-        self.btn_prev = ttk.Button(row1, text="⏮", width=4, style="Blue.TButton", command=self.prev_frame)
+        self.btn_prev = ttk.Button(row1, text="|<<", width=4, style="Blue.TButton", command=self.prev_frame)
         self.btn_prev.grid(row=0, column=1, padx=4, pady=2)
 
         self.btn_play = ttk.Button(row1, text="Play", style="Blue.TButton", command=self.toggle_play_pause)
         self.btn_play.grid(row=0, column=2, padx=4, pady=2)
 
-        self.btn_next = ttk.Button(row1, text="⏭", width=4, style="Blue.TButton", command=self.next_frame)
+        self.btn_next = ttk.Button(row1, text=">>|", width=4, style="Blue.TButton", command=self.next_frame)
         self.btn_next.grid(row=0, column=3, padx=4, pady=2)
 
         # Current position display

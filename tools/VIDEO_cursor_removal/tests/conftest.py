@@ -1,24 +1,22 @@
 """
-Shared pytest fixtures for SD_PROJECT_TOOLS tests.
+Shared pytest fixtures for VIDEO_cursor_removal tests.
 """
 import os
 import sys
 import pytest
-import numpy as np
-import cv2
-import tempfile
-import shutil
 
-# Ensure the project root is on sys.path so `from tools.X import Y` works
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
-
+# Add the tool directory to sys.path so direct imports work
+TOOL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if TOOL_DIR not in sys.path:
+    sys.path.insert(0, TOOL_DIR)
 
 @pytest.fixture
 def tmp_dir(tmp_path):
     """Provides a clean temporary directory that is auto-cleaned by pytest."""
     return tmp_path
+
+import numpy as np
+import cv2
 
 
 @pytest.fixture
@@ -63,3 +61,4 @@ def sample_video(tmp_path):
         writer.write(frame)
     writer.release()
     return path
+

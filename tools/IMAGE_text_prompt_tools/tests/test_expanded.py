@@ -12,9 +12,6 @@ import sys
 import re
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 
@@ -26,10 +23,10 @@ for mod_name in [
 ]:
     sys.modules.setdefault(mod_name, MagicMock())
 
-import tools.image_text_prompt_tools as mod
+import image_text_prompt_tools as mod
 
 # Read file source for structural inspection
-_SOURCE_PATH = os.path.join(PROJECT_ROOT, 'tools', 'image_text_prompt_tools.py')
+_SOURCE_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'image_text_prompt_tools.py')
 with open(_SOURCE_PATH, 'r', encoding='utf-8') as _f:
     _FILE_SOURCE = _f.read()
 

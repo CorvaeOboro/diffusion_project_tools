@@ -8,5 +8,5 @@ Unit tests for `tools/image_review_and_rank_multi_project.py`, covering `VALID_I
 
 ## Running
 ```bash
-python -m pytest tests/image_review_and_rank_multi_project -v
+python -m pytest tools/IMAGE_review_and_rank_multi_project/tests -v
 ```

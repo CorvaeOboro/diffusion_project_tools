@@ -12,5 +12,5 @@ Test suite for `tools/video_combine.py` - a Tkinter tool for combining videos us
 
 ## Running
 ```bash
-pytest tests/video_combine/ -v
+pytest tools/VIDEO_combine/tests/ -v
 ```

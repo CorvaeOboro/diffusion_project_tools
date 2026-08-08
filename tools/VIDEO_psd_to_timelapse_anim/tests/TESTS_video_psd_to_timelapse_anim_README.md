@@ -14,5 +14,5 @@ Test suite for `tools/video_psd_to_timelapse_anim.py` - a tool for creating time
 
 ## Running
 ```bash
-pytest tests/video_psd_to_timelapse_anim/ -v
+pytest tools/VIDEO_psd_to_timelapse_anim/tests/ -v
 ```

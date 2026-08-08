@@ -13,5 +13,5 @@ Unit tests for `tools/voice_action_organizer.py`, covering JSON action managemen
 
 ## Running
 ```bash
-python -m pytest tests/voice_action_organizer -v
+python -m pytest tools/VOICE_action_organizer/tests -v
 ```

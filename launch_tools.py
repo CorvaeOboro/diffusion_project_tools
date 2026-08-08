@@ -3,59 +3,76 @@ LAUNCH TOOLS
 A GUI to display and launch tools from the diffusion project venv.
 Arranges and prioritizes common tools.
 
+Tool Resolution:
+  Tools are resolved automatically from any of these locations:
+    1. root (next to launch_tools.py)
+    2. tools/<filename>           (flat layout)
+    3. tools/*/<filename>         (any subfolder — automatic)
+  So TOOL_CONFIG entries only need the bare filename; the launcher finds it
+  whether the tool is flat in tools/ or inside a reorganized subfolder.
+
 Diffusion Project Python Tools :
-// REVIEW--------------------------
+// IMAGE REVIEW--------------------------
 - image_review_and_rank_multi_project.py
 - image_review_and_rank.py
-- image_review_and_rank_multi.py
-
-// EDITOR--------------------------
-- image_editor_layered.py
 
 // PROMPT--------------------------
 - gen_project_prompt_entry.py
-- gen_image_variant_grid_explore.py
-- gen_batch_prompts_in_projects.py
+- gen_batch_video_prompts.py
+- gen_story_wildcard.py
+- image_text_prompt_tools.py
 
-// VOICE--------------------------
+// IMAGE TOOLS--------------------------
+- image_editor_layered.py
+- image_segmentation_comfyui.py
+- image_dataset_mask_editor.py
+- image_icon_generator.py
+- image_inspect_bmp.py
+- image_metadata_badword_scanner.py
+- image_psd_reconstruct.py
+- comfyui_workflow_color_edit.py
+
+// SORT--------------------------
+- tensor_tools_all.py
 - voice_action_organizer.py
 
-// TENSORS (Unified)--------------------------
-- tensor_tools_all.py
-
-- image_metadata_badword_scanner.py
-- image_text_prompt_tools.py
-- projects_from_images.py
-- projects_from_civitai_info.py
-- lora_variants.py
-- lora_previews_to_list.py
-
 // VIDEO--------------------------
+- video_combine.py
 - video_clip_marker.py
-- video_add_audio.py
-- video_audio_batch_processor.py
 - video_place_in_image_composite.py
+- video_webp_pingpong.py
+- video_review_and_rank_multi_project.py
+- video_psd_to_timelapse_anim.py
+- VIDEO_audio_add.py
 - video_editor_word_rating.py
+- VIDEO_cursor_removal.py
+- VIDEO_image_sequence_to_webp.py
+- video_audio_batch_processor.py
 - video_interlacing_fix.py
 - video_to_gif_cropper.py
-- VIDEO_image_sequence_to_webp.py
-- VIDEO_cursor_removal.py
-- video_combine.py
-- video_review_and_rank_multi_project.py
-- video_webp_pingpong.py
-- video_psd_to_timelapse_anim.py
+- audio_timing_beat.py
 
-// OLD WEBUI based project--------------------------
+// SD WEBUI PROJECT--------------------------
 - sd_batch_image_gen_auto1111_webui.py
+- projects_from_civitai_info.py
+- projects_from_images.py
+- lora_variants.py
+- gen_batch_prompts_in_projects.py
+- gen_image_variant_grid_explore.py
+- lora_previews_to_list.py
+- tensor_lora_check_compatible_checkpoint.py
+- project_status_dashboard.py
 
-// WIP--------------------------
-- wildcard_txt_to_asset_structure.py
+// DEV TOOLS--------------------------
+- dev_python_imports_to_top.py
+- dev_python_requirements_env.py
+- test_safetensors.py
 
 TODO:
 add project dashboard
 add image and json badword scanner
 
-VERSION::20250913
+VERSION::20260807
 """
 
 import os
@@ -67,14 +84,16 @@ from PIL import Image, ImageTk, ImageDraw, ImageFont
 import traceback
 import math
 
-#//========================================================================================================
+#region DEBUG
 DEBUG_MODE = True
 
 def debug_print(*args, **kwargs):
     if DEBUG_MODE:
         print(*args, **kwargs)
+#endregion
 
-# --- Tool Configuration ---
+#region CONFIG
+# Tool definitions: groups, labels, icons, colors, size priority
 TOOL_CONFIG = {
     "Image Review": { 
         "color": "#7a5f7a", 
@@ -121,7 +140,7 @@ TOOL_CONFIG = {
             {"file": "video_webp_pingpong.py", "label": "WebP PingPong", "icon": "video_webp_pingpong.png", "color": "#4a3f6a", "size_priority": 0},
             {"file": "video_review_and_rank_multi_project.py", "label": "Video Review & Rank Multi Project", "icon": "video_review_and_rank_multi_project.png", "color": "#6a5f8f", "size_priority": 1},
             {"file": "video_psd_to_timelapse_anim.py", "label": "PSD to Timelapse Anim", "icon": "video_psd_to_timelapse_anim.png", "color": "#4a6a8a", "size_priority": 1},
-            {"file": "video_add_audio.py", "label": "Add Audio", "icon": "video_add_audio.png", "color": "#4a6a8a", "size_priority": 1},
+            {"file": "VIDEO_audio_add.py", "label": "Add Audio", "icon": "video_add_audio.png", "color": "#4a6a8a", "size_priority": 1},
             {"file": "video_editor_word_rating.py", "label": "Video Word Editor", "icon": "video_editor_word_rating.png", "color": "#4a6a8a", "size_priority": 1},
             {"file": "VIDEO_cursor_removal.py", "label": "Cursor Removal", "icon": "VIDEO_cursor_removal.png", "color": "#4a3f6a", "size_priority": 0},
             {"file": "VIDEO_image_sequence_to_webp.py", "label": "Image Sequence to WebP", "icon": "VIDEO_image_sequence_to_webp.png", "color": "#4a3f6a", "size_priority": 0},
@@ -155,8 +174,9 @@ TOOL_CONFIG = {
         ]
     }
 }
-
-# --- GLOBAL SIZING CONSTANTS ---
+#endregion
+#region CONST
+# --- Sizing ---
 HEADER_HEIGHT_PX = 12
 HEADER_HEIGHT = 24
 MIN_CARD_HEIGHT = 68  # Tighter: ~48px icon + ~18-20px text
@@ -171,18 +191,21 @@ GROUP_PADDING = 0
 CARD_PADDING = 0
 MAX_BUTTON_WIDTH = 200
 
-# --- WINDOW DEFAULTS ---
+# --- Window ---
 DEFAULT_WINDOW_WIDTH = 400
 DEFAULT_WINDOW_HEIGHT = 500
 
-# --- UI ---
+# --- UI Colors ---
 ICON_FOLDER = 'icons'
 DARK_BG = '#121212'
 DARK_CARD = '#1C1C1C'
 DARK_TEXT = '#D8D8D8'
 DARK_HEADER = '#171717'
 CATEGORY_TEXT = '#9aa0a6'  # medium grey for headers
+#endregion
 
+#region UTIL
+# --- Color Helpers ---
 def _hex_to_rgb(h):
     h = h.lstrip('#')
     return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
@@ -200,8 +223,13 @@ def blend_colors(base_hex: str, tint_hex: str, alpha: float) -> str:
     nb = int(bb * (1 - alpha) + tb * alpha)
     return _rgb_to_hex((nr, ng, nb))
 
-#//========================================================================================================
-# --- Utility Functions ---
+def shade_color(color, factor):
+    r = int(int(color[1:3], 16) * factor)
+    g = int(int(color[3:5], 16) * factor)
+    b = int(int(color[5:7], 16) * factor)
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+# --- Icon Loading ---
 def get_icon(tool_file, preferred_icon):
     base_dir = Path(__file__).parent
     def _trim_transparent(img: Image.Image) -> Image.Image:
@@ -244,17 +272,14 @@ def get_icon(tool_file, preferred_icon):
         debug_print(f"get_icon: Fallback icon not found: {fallback_path}")
     return None
 
+# --- Tool Discovery ---
 def find_tools():
     py_files = [f for f in os.listdir('.') if f.endswith('.py') and f != 'launch_tools.py']
     debug_print("Python tools in directory:", py_files)
     return TOOL_CONFIG
+#endregion
 
-def shade_color(color, factor):
-    r = int(int(color[1:3], 16) * factor)
-    g = int(int(color[3:5], 16) * factor)
-    b = int(int(color[5:7], 16) * factor)
-    return f"#{r:02x}{g:02x}{b:02x}"
-
+#region WIDGETS
 class GroupHeader(tk.Frame):
     def __init__(self, parent, text, color, **kwargs):
         super().__init__(parent, bg=DARK_HEADER, **kwargs)
@@ -274,6 +299,7 @@ class ToolCard(tk.Frame):
     """A custom widget for tool buttons (static icon + text) with dark tinted backgrounds"""
     MIN_HEIGHT = 50
 
+    #region C_INIT
     def __init__(self, parent, launcher_instance, group_name, tool_name, tool_file, icon_imgtk, color, size_priority):
         debug_print(f"TOOLCARD INIT: {tool_name} ({tool_file})")
         debug_print(f"ToolCard.__init__: Creating card '{tool_name}' ({tool_file}) in group '{group_name}'")
@@ -326,7 +352,9 @@ class ToolCard(tk.Frame):
                 widget.bind('<Enter>', lambda e: self._on_enter(self.tile_color))
                 widget.bind('<Leave>', lambda e: self._on_leave(self.tile_color))
         debug_print(f"DONE TOOLCARD: {tool_name}")
+    #endregion
 
+    #region C_HOVER
     def _on_enter(self, base_tile_color):
         new_color = shade_color(base_tile_color, 0.95)
         widgets = [self, self.content, self.icon_label, self.text_label]
@@ -342,7 +370,9 @@ class ToolCard(tk.Frame):
         widgets = [w for w in widgets if w is not None and id(w) not in seen and not seen.add(id(w))]
         for widget in widgets:
             widget.configure(bg=base_tile_color)
+    #endregion
 
+    #region C_RESIZE
     def resize(self, card_height, card_width):
         debug_print(f"ToolCard.resize ({self.tool_name}): Target Height={card_height}, Width={card_width}")
         card_height = max(MIN_CARD_HEIGHT, int(card_height))
@@ -363,7 +393,9 @@ class ToolCard(tk.Frame):
             self.content.grid_rowconfigure(1, minsize=text_h + 2)
         except Exception:
             pass
+    #endregion
 
+    #region C_RENDER
     def _render_text_with_glow(self, text: str, font_size: int, fg_hex: str):
         # Load a font
         try:
@@ -398,8 +430,12 @@ class ToolCard(tk.Frame):
         draw.text((x0, y0), text, font=font, fill=(r, g, b, 255))
 
         return ImageTk.PhotoImage(img)
+    #endregion
+#endregion
 
+#region LAUNCHER
 class ToolLauncher(tk.Tk):
+    #region C_INIT
     def __init__(self, *args, **kwargs):
         debug_print("ToolLauncher.__init__: Start")
         super().__init__(*args, **kwargs)
@@ -473,12 +509,18 @@ class ToolLauncher(tk.Tk):
 
         debug_print("ToolLauncher._populate_widgets: Finished creating widgets")
         debug_print(f"_populate_widgets: Populated {len(self.group_headers)} headers and {len(self.tool_cards)} cards.")
+    #endregion
 
+    #region C_RUN
     def run_tool(self, tool_file):
         """Runs the selected tool script in a new persistent console window,
            attempting to use a local 'venv' if present."""
         launcher_dir = Path(__file__).parent
-        # Resolve possible locations for the tool: root, tools/, and tools/<basename>
+        # Resolve possible locations for the tool:
+        #   1. root (next to launch_tools.py)
+        #   2. tools/<relative_path>  (explicit subfolder path in config)
+        #   3. tools/<filename>       (flat layout in tools/)
+        #   4. tools/*/<filename>     (any subfolder of tools/ — automatic resolution)
         candidates = []
         p_in = Path(tool_file)
         if p_in.is_absolute():
@@ -487,6 +529,12 @@ class ToolLauncher(tk.Tk):
             candidates.append(launcher_dir / p_in)
             candidates.append(launcher_dir / 'tools' / p_in)
             candidates.append(launcher_dir / 'tools' / p_in.name)
+            # Auto-resolve: search all immediate subfolders of tools/ for the filename
+            tools_dir = launcher_dir / 'tools'
+            if tools_dir.is_dir():
+                for match in tools_dir.glob(f'*/{p_in.name}'):
+                    if match not in candidates:
+                        candidates.append(match)
 
         tool_path = None
         for cand in candidates:
@@ -534,9 +582,9 @@ class ToolLauncher(tk.Tk):
         except Exception as e:
             print(f"Launch Error: Failed to launch tool '{tool_file}' using '{python_executable}': {e}")
             debug_print(f"ERROR: Failed to launch tool '{tool_file}' using '{python_executable}': {e}\n{traceback.format_exc()}")
+    #endregion
 
-
-    # --- Layout Calculation --- #
+    #region C_LAYOUT
     def _calculate_group_layouts(self, width):
         debug_print(f"ToolLauncher._calculate_group_layouts: Start for width {width}")
         if width <= 0:
@@ -669,7 +717,9 @@ class ToolLauncher(tk.Tk):
                 except Exception as e:
                     debug_print(f"    Widget {i+1}/{len(placed_widgets)}: Class={widget_class}, Mapped={is_mapped} - ERROR getting info: {e}")
         debug_print("_place_headers_and_tools: --- End Validation ---")
+    #endregion
 
+    #region C_RESIZE
     def _do_resize_logic(self, width, height):
         debug_print(f"\n--- _do_resize_logic triggered for W={width}, H={height} ---")
         if self._resize_in_progress:
@@ -744,7 +794,11 @@ class ToolLauncher(tk.Tk):
             self.after_cancel(self._resize_job)
 
         self._resize_job = self.after(250, lambda w=new_width, h=new_height: self._do_resize_logic(w, h))
+    #endregion
+#endregion
 
+#region MAIN
 if __name__ == '__main__':
     app = ToolLauncher()
     app.mainloop()
+#endregion

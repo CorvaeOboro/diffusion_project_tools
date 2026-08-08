@@ -164,7 +164,7 @@ class AdjustmentLayer(Layer):
 
 #endregion
 #region CORECOMP
-# Image compositing pipeline — flattens all visible layers into one QImage.
+# Image compositing pipeline - flattens all visible layers into one QImage.
 
 def LayeredImage_composite_layers(project):
     """
@@ -410,7 +410,7 @@ class LayeredImageProject:
     #endregion
 #endregion
 #region UILIST
-# Layer stack list widget — selection, visibility toggle, drag reorder.
+# Layer stack list widget - selection, visibility toggle, drag reorder.
 
 class LayerListWidget(QListWidget):
     def __init__(self, editor, LayerListWidget_parent=None):
@@ -487,7 +487,7 @@ class LayerListWidget(QListWidget):
 
 #endregion
 #region UICANVAS
-# Canvas view — compositing display, mask painting, eyedropper, drag-drop.
+# Canvas view - compositing display, mask painting, eyedropper, drag-drop.
 
 class CanvasView(QGraphicsView):
     def __init__(self, editor, project=None, CanvasView_parent=None):
@@ -848,7 +848,7 @@ class LayerPropertiesPanel(QWidget):
 
 #endregion
 #region UIMAIN
-# Main editor window — controller orchestrating all UI and project actions.
+# Main editor window - controller orchestrating all UI and project actions.
 
 class LayeredImageEditor(QMainWindow):
     #region DEBUG

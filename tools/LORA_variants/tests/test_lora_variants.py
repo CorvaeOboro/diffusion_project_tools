@@ -10,9 +10,6 @@ import os
 import sys
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock, patch
 
@@ -29,7 +26,7 @@ _mock_tk.END = "end"
 _mock_tk.__all__ = ['Tk', 'Label', 'Text', 'Entry', 'Button', 'END']
 sys.modules['tkinter'] = _mock_tk
 
-from tools.lora_variants import (
+from lora_variants import (
     extract_loras,
     generate_strength_combinations,
     replace_lora_strength,

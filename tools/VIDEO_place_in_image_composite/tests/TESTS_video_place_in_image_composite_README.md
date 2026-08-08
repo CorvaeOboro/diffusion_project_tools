@@ -14,5 +14,5 @@ Test suite for `tools/video_place_in_image_composite.py` - a Tkinter tool for co
 
 ## Running
 ```bash
-pytest tests/video_place_in_image_composite/ -v
+pytest tools/VIDEO_place_in_image_composite/tests/ -v
 ```

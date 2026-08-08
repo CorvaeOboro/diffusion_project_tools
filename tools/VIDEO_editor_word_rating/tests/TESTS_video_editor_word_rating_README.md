@@ -14,5 +14,5 @@ Test suite for `tools/video_editor_word_rating.py` - a PyQt5 video editor with t
 
 ## Running
 ```bash
-pytest tests/video_editor_word_rating/ -v
+pytest tools/VIDEO_editor_word_rating/tests/ -v
 ```

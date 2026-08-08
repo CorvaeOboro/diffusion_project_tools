@@ -7,10 +7,10 @@ import json
 import pytest
 import hashlib
 
-# Ensure the project root is on sys.path so `from tools.X import Y` works
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
+# Add the tool directory to sys.path so direct imports work
+TOOL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if TOOL_DIR not in sys.path:
+    sys.path.insert(0, TOOL_DIR)
 
 
 @pytest.fixture

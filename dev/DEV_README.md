@@ -50,7 +50,7 @@ python dev/DEV_batch_runner.py --only validator vulture    # specific analyses o
 
 ### DEV_run_tests.py - All Pytest Suites
 
-Discovers and runs every pytest test suite from `tests/`, producing per-tool dated reports.
+Discovers and runs every pytest test suite from `tools/*/tests/`, producing per-tool dated reports.
 
 **Examples:**
 ```bash
@@ -156,7 +156,7 @@ Output folders:
 
 ### DEV_run_tests.py
 
-**Pytest batch runner** that discovers and runs all test suites from `tests/`, producing per-tool
+**Pytest batch runner** that discovers and runs all test suites from `tools/*/tests/`, producing per-tool
 dated reports in `dev/dev_output/{tool_name}/{YYYYMMDDHHMM}/`.
 
 > **This is the recommended way to run all tests.** See [Quick Start](#quick-start--batch-runners) for examples.
@@ -165,7 +165,7 @@ dated reports in `dev/dev_output/{tool_name}/{YYYYMMDDHHMM}/`.
 
 | Flag | Description |
 |------|-------------|
-| `--tool NAME` | Run tests for a single tool (subfolder name in `tests/`) |
+| `--tool NAME` | Run tests for a single tool (tool folder name in `tools/`) |
 | `--verbose` | Show full pytest output for each suite |
 
 **Examples:**
@@ -195,16 +195,16 @@ which tools need the most attention.
 
 | Metric | Weight | Source report |
 |--------|--------|---------------|
-| Bandit severity HIGH | ×10 | `bandit_report.json` |
-| Bandit severity MEDIUM | ×5 | `bandit_report.json` |
-| Bandit severity LOW | ×1 | `bandit_report.json` |
-| Pytest failures | ×8 | `test_summary.json` |
-| Validation errors | ×3 | `validation_report.json` |
-| Validation warnings | ×1 | `validation_report.json` |
-| Vulture findings | ×1 | `vulture_report.json` |
-| Linter failures | ×2 | `linter_report.json` (count of failing linters) |
-| CVE vulnerabilities | ×2 | `dependency_report.json` |
-| Missing dependencies | ×5 | `dependency_report.json` |
+| Bandit severity HIGH | x10 | `bandit_report.json` |
+| Bandit severity MEDIUM | x5 | `bandit_report.json` |
+| Bandit severity LOW | x1 | `bandit_report.json` |
+| Pytest failures | x8 | `test_summary.json` |
+| Validation errors | x3 | `validation_report.json` |
+| Validation warnings | x1 | `validation_report.json` |
+| Vulture findings | x1 | `vulture_report.json` |
+| Linter failures | x2 | `linter_report.json` (count of failing linters) |
+| CVE vulnerabilities | x2 | `dependency_report.json` |
+| Missing dependencies | x5 | `dependency_report.json` |
 
 **CLI flags:**
 
@@ -827,23 +827,23 @@ tool gets its own subfolder containing all analysis reports:
 
 ```
 dev/dev_output/
-├── video_combine/                            # one folder per tool (from DEV_batch_runner.py)
-│   ├── 202603202256/                         # YYYYMMDDHHMM batch timestamp subfolder
-│   │   ├── validation_report.json
-│   │   ├── test_report.json
-│   │   ├── linter_report.json
-│   │   ├── vulture_report.json
-│   │   ├── bandit_report.json
-│   │   └── dependency_report.json
-│   └── 202603211430/                         # next batch run keeps history
-│       └── ...
-├── video_webp_pingpong/
-│   └── 202603202256/
-│       └── ...
-├── image_review_and_rank/
-│   └── ...
-├── tools_catalog.html                        # from DEV_generate_docs.py
-├── tools_catalog.md                          # from DEV_generate_docs.py
-└── treemaps/                                 # from DEV_tools_image_generator.py
-    ├── video_combine_treemap.png
-    └── ...
+|-- video_combine/                            # one folder per tool (from DEV_batch_runner.py)
+|   |-- 202603202256/                         # YYYYMMDDHHMM batch timestamp subfolder
+|   |   |-- validation_report.json
+|   |   |-- test_report.json
+|   |   |-- linter_report.json
+|   |   |-- vulture_report.json
+|   |   |-- bandit_report.json
+|   |   \-- dependency_report.json
+|   \-- 202603211430/                         # next batch run keeps history
+|       \-- ...
+|-- video_webp_pingpong/
+|   \-- 202603202256/
+|       \-- ...
+|-- image_review_and_rank/
+|   \-- ...
+|-- tools_catalog.html                        # from DEV_generate_docs.py
+|-- tools_catalog.md                          # from DEV_generate_docs.py
+\-- treemaps/                                 # from DEV_tools_image_generator.py
+    |-- video_combine_treemap.png
+    \-- ...

@@ -12,9 +12,6 @@ import json
 import hashlib
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 sys.modules.setdefault('tkinter', MagicMock())
@@ -22,7 +19,7 @@ sys.modules.setdefault('tkinter.filedialog', MagicMock())
 sys.modules.setdefault('tkinter.ttk', MagicMock())
 sys.modules.setdefault('tkinter.scrolledtext', MagicMock())
 
-from tools.tensor_tools_all import (
+from tensor_tools_all import (
     compute_sha256_civitai,
     get_file_hash_category,
     get_file_hash_sorting,

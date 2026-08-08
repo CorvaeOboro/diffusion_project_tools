@@ -13,9 +13,6 @@ import sys
 import io
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock, patch
 
@@ -25,7 +22,7 @@ sys.modules.setdefault('tkinter.filedialog', MagicMock())
 sys.modules.setdefault('tkinter.ttk', MagicMock())
 sys.modules.setdefault('tkinter.scrolledtext', MagicMock())
 
-from tools.tensor_tools_all import (
+from tensor_tools_all import (
     FileStats,
     TextRedirector,
     OutputMultiplexer,
@@ -229,16 +226,16 @@ class TestOutputMultiplexer:
 
 class TestModuleMetadata:
     def test_docstring_has_version(self):
-        import tools.tensor_tools_all as tt
+        import tensor_tools_all as tt
         assert "VERSION::" in tt.__doc__
 
     def test_docstring_has_status(self):
-        import tools.tensor_tools_all as tt
+        import tensor_tools_all as tt
         assert "STATUS::" in tt.__doc__
 
     def test_has_main_guard(self):
         """Module should not launch GUI on import (verified by reaching this point)."""
-        import tools.tensor_tools_all as tt
+        import tensor_tools_all as tt
         assert hasattr(tt, 'TensorToolsUI')
 
 
@@ -246,7 +243,7 @@ class TestModuleMetadata:
 
 class TestGetFilePriority:
     def test_returns_tuple_of_correct_types(self, tmp_path):
-        from tools.tensor_tools_all import get_file_priority
+        from tensor_tools_all import get_file_priority
         f = tmp_path / "test.safetensors"
         f.write_bytes(b"data")
         result = get_file_priority(str(f))
@@ -257,20 +254,20 @@ class TestGetFilePriority:
         assert isinstance(result[2], int)
 
     def test_suffix_file_has_true_flag(self, tmp_path):
-        from tools.tensor_tools_all import get_file_priority
+        from tensor_tools_all import get_file_priority
         f = tmp_path / "model(1).safetensors"
         f.write_bytes(b"data")
         result = get_file_priority(str(f))
         assert result[1] is True
 
     def test_normal_file_has_false_flag(self, tmp_path):
-        from tools.tensor_tools_all import get_file_priority
+        from tensor_tools_all import get_file_priority
         f = tmp_path / "model.safetensors"
         f.write_bytes(b"data")
         result = get_file_priority(str(f))
         assert result[1] is False
 
     def test_fallback_returns_int_not_float(self):
-        from tools.tensor_tools_all import get_file_priority
+        from tensor_tools_all import get_file_priority
         result = get_file_priority("/nonexistent/path/file.safetensors")
         assert isinstance(result[2], int)

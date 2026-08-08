@@ -22,11 +22,11 @@ Usage:
 
 Project Structure:
     project_folder/
-    ├── item_example/                        # Item folder
-    │   └── item_example.md                  # Item property file
-    ├── item_example2/                       # Another item folder
-    │   └── item_example2.md                 # Item property file
-    └── ...
+    |-- item_example/                        # Item folder
+    |   \-- item_example.md                  # Item property file
+    |-- item_example2/                       # Another item folder
+    |   \-- item_example2.md                 # Item property file
+    \-- ...
 
 property Format in .md files:
     DATEMODIFIED::20250718050312
@@ -167,7 +167,7 @@ class ProjectStatusDashboard(tk.Tk):
         self.tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=20, selectmode="extended")
         
         # Configure columns
-        self.tree.heading("Select", text="☐")
+        self.tree.heading("Select", text="[ ]")
         self.tree.column("Select", width=50, minwidth=50)
         
         self.tree.heading("Item Name", text="Item Name", command=lambda: self.sort_by_column("Item Name"))
@@ -448,7 +448,7 @@ class ProjectStatusDashboard(tk.Tk):
             
         # Add items
         for item_data in self.items_data:
-            values = ["☐", item_data['name']]
+            values = ["[ ]", item_data['name']]
             
             # Add property values
             for field in self.property_fields:
@@ -539,7 +539,7 @@ class ProjectStatusDashboard(tk.Tk):
             
         # Add sort indicator to current sort column
         if self.sort_column:
-            indicator = " ▼" if self.sort_reverse else " ▲"
+            indicator = " v" if self.sort_reverse else " ^"
             current_text = self.sort_column + indicator
             
             if self.sort_column == "Item Name":
@@ -1225,10 +1225,10 @@ class ProjectStatusDashboard(tk.Tk):
         
         if item_id in self.selected_items:
             self.selected_items.remove(item_id)
-            current_values[0] = "☐"
+            current_values[0] = "[ ]"
         else:
             self.selected_items.add(item_id)
-            current_values[0] = "☑"
+            current_values[0] = "[x]"
             
         self.tree.item(item_id, values=current_values)
         

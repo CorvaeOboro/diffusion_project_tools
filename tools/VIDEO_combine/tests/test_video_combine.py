@@ -12,9 +12,6 @@ import sys
 import types
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock, patch
 
@@ -40,7 +37,7 @@ sys.modules['tkinter.ttk'] = _mock_ttk
 sys.modules['tkinter.filedialog'] = MagicMock()
 sys.modules['tqdm'] = MagicMock()
 
-from tools.video_combine import has_audio, TqdmToText, run_ffmpeg, browse_folder, browse_ffmpeg
+from VIDEO_combine import has_audio, TqdmToText, run_ffmpeg, browse_folder, browse_ffmpeg
 
 
 # ---- build_atempo_chain extracted for testing ----
@@ -60,33 +57,33 @@ def build_atempo_chain(factor):
 # ==================== has_audio ====================
 
 class TestHasAudio:
-    @patch('tools.video_combine.subprocess.run')
+    @patch('VIDEO_combine.subprocess.run')
     def test_returns_true_when_audio_present(self, mock_run):
         mock_run.return_value = MagicMock(stdout="audio\n", stderr="")
         result = has_audio("video.mp4", "C:/tools/ffmpeg.exe")
         assert result is True
 
-    @patch('tools.video_combine.subprocess.run')
+    @patch('VIDEO_combine.subprocess.run')
     def test_returns_false_when_no_audio(self, mock_run):
         mock_run.return_value = MagicMock(stdout="", stderr="")
         result = has_audio("video.mp4", "C:/tools/ffmpeg.exe")
         assert result is False
 
-    @patch('tools.video_combine.subprocess.run')
+    @patch('VIDEO_combine.subprocess.run')
     def test_uses_ffprobe_from_ffmpeg_path(self, mock_run):
         mock_run.return_value = MagicMock(stdout="", stderr="")
         has_audio("video.mp4", "C:/tools/ffmpeg.exe")
         cmd = mock_run.call_args[0][0]
         assert "ffprobe" in cmd[0].lower()
 
-    @patch('tools.video_combine.subprocess.run')
+    @patch('VIDEO_combine.subprocess.run')
     def test_fallback_ffprobe_when_no_exe(self, mock_run):
         mock_run.return_value = MagicMock(stdout="", stderr="")
         has_audio("video.mp4", "ffmpeg")
         cmd = mock_run.call_args[0][0]
         assert cmd[0] == "ffprobe"
 
-    @patch('tools.video_combine.subprocess.run')
+    @patch('VIDEO_combine.subprocess.run')
     def test_whitespace_only_stdout_is_false(self, mock_run):
         mock_run.return_value = MagicMock(stdout="   \n  ", stderr="")
         result = has_audio("video.mp4", "C:/tools/ffmpeg.exe")
@@ -150,14 +147,14 @@ class TestBuildAtempoChain:
 # ==================== run_ffmpeg ====================
 
 class TestRunFfmpeg:
-    @patch('tools.video_combine.subprocess.run')
+    @patch('VIDEO_combine.subprocess.run')
     def test_returns_true_on_success(self, mock_run):
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
         log = MagicMock()
         assert run_ffmpeg(["ffmpeg", "-version"], log) is True
         log.assert_not_called()
 
-    @patch('tools.video_combine.subprocess.run')
+    @patch('VIDEO_combine.subprocess.run')
     def test_returns_false_on_failure(self, mock_run):
         mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="codec not found")
         log = MagicMock()
@@ -165,14 +162,14 @@ class TestRunFfmpeg:
         log.assert_called_once()
         assert "ERROR" in log.call_args[0][0]
 
-    @patch('tools.video_combine.subprocess.run')
+    @patch('VIDEO_combine.subprocess.run')
     def test_logs_description_on_failure(self, mock_run):
         mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="error details")
         log = MagicMock()
         run_ffmpeg(["ffmpeg"], log, description="combine")
         assert "combine" in log.call_args[0][0]
 
-    @patch('tools.video_combine.subprocess.run')
+    @patch('VIDEO_combine.subprocess.run')
     def test_truncates_long_stderr(self, mock_run):
         long_err = "x" * 1000
         mock_run.return_value = MagicMock(returncode=1, stdout="", stderr=long_err)
@@ -181,7 +178,7 @@ class TestRunFfmpeg:
         logged_msg = log.call_args[0][0]
         assert len(logged_msg) < 600
 
-    @patch('tools.video_combine.subprocess.run')
+    @patch('VIDEO_combine.subprocess.run')
     def test_uses_capture_output(self, mock_run):
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
         log = MagicMock()
@@ -194,7 +191,7 @@ class TestRunFfmpeg:
 # ==================== browse_folder ====================
 
 class TestBrowseFolder:
-    @patch('tools.video_combine.filedialog')
+    @patch('VIDEO_combine.filedialog')
     def test_sets_folder_on_selection(self, mock_fd):
         mock_fd.askdirectory.return_value = "/some/folder"
         entry = MagicMock()
@@ -202,7 +199,7 @@ class TestBrowseFolder:
         entry.delete.assert_called_once_with(0, "end")
         entry.insert.assert_called_once_with(0, "/some/folder")
 
-    @patch('tools.video_combine.filedialog')
+    @patch('VIDEO_combine.filedialog')
     def test_no_change_on_cancel(self, mock_fd):
         mock_fd.askdirectory.return_value = ""
         entry = MagicMock()
@@ -213,7 +210,7 @@ class TestBrowseFolder:
 # ==================== browse_ffmpeg ====================
 
 class TestBrowseFfmpeg:
-    @patch('tools.video_combine.filedialog')
+    @patch('VIDEO_combine.filedialog')
     def test_sets_path_on_selection(self, mock_fd):
         mock_fd.askopenfilename.return_value = "C:/tools/ffmpeg.exe"
         entry = MagicMock()
@@ -221,7 +218,7 @@ class TestBrowseFfmpeg:
         entry.delete.assert_called_once_with(0, "end")
         entry.insert.assert_called_once_with(0, "C:/tools/ffmpeg.exe")
 
-    @patch('tools.video_combine.filedialog')
+    @patch('VIDEO_combine.filedialog')
     def test_no_change_on_cancel(self, mock_fd):
         mock_fd.askopenfilename.return_value = ""
         entry = MagicMock()
@@ -233,19 +230,19 @@ class TestBrowseFfmpeg:
 
 class TestModuleStructure:
     def test_has_main_function(self):
-        import tools.video_combine as vc
+        import VIDEO_combine as vc
         assert hasattr(vc, 'main')
         assert callable(vc.main)
 
     def test_has_main_guard(self):
         """Module should not launch GUI on import (verified by reaching this point)."""
-        import tools.video_combine as vc
+        import VIDEO_combine as vc
         assert True  # if we got here, no Tk() was created at module level
 
     def test_docstring_has_version(self):
-        import tools.video_combine as vc
+        import VIDEO_combine as vc
         assert "VERSION::" in vc.__doc__
 
     def test_docstring_has_status(self):
-        import tools.video_combine as vc
+        import VIDEO_combine as vc
         assert "STATUS::" in vc.__doc__

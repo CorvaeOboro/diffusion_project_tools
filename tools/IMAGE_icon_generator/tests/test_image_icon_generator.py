@@ -10,9 +10,6 @@ import sys
 import types
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 
@@ -25,7 +22,7 @@ sys.modules.setdefault('tkinter.ttk', MagicMock())
 sys.modules.setdefault('tkinter.filedialog', MagicMock())
 sys.modules.setdefault('PIL.ImageTk', MagicMock())
 
-from tools.image_icon_generator import (
+from image_icon_generator import (
     emoji_codepoints,
     golden_trio_default,
     TOOL_EMOJIS,

@@ -3,7 +3,7 @@ Tests for DetectionResult and TrackPoint dataclasses.
 Verifies construction, field access, and edge cases.
 """
 import pytest
-from tools.VIDEO_cursor_removal import DetectionResult, TrackPoint
+from VIDEO_cursor_removal import DetectionResult, TrackPoint
 
 
 class TestDetectionResult:

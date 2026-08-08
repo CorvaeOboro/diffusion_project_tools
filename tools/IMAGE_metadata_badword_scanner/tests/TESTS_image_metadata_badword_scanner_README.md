@@ -8,5 +8,5 @@ Unit tests for `tools/image_metadata_badword_scanner.py`, covering `WordListType
 
 ## Running
 ```bash
-python -m pytest tests/image_metadata_badword_scanner -v
+python -m pytest tools/IMAGE_metadata_badword_scanner/tests -v
 ```

@@ -15,5 +15,5 @@ Test suite for `tools/lora_variants.py` - generates all LORA strength permutatio
 
 ## Running
 ```bash
-pytest tests/lora_variants/ -v
+pytest tools/LORA_variants/tests/ -v
 ```

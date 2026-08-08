@@ -8,5 +8,5 @@ Unit tests for `tools/VIDEO_image_sequence_to_webp.py`, covering `natural_key` s
 
 ## Running
 ```bash
-python -m pytest tests/VIDEO_image_sequence_to_webp -v
+python -m pytest tools/VIDEO_image_sequence_to_webp/tests -v
 ```

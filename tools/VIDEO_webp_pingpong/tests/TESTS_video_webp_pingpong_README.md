@@ -8,5 +8,5 @@ Unit tests for `tools/video_webp_pingpong.py`, covering extracted pure logic for
 
 ## Running
 ```bash
-python -m pytest tests/video_webp_pingpong -v
+python -m pytest tools/VIDEO_webp_pingpong/tests -v
 ```

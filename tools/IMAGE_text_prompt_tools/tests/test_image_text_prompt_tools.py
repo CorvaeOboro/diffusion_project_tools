@@ -10,9 +10,6 @@ import sys
 import re
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 
@@ -27,7 +24,7 @@ sys.modules.setdefault('PIL.PngImagePlugin', MagicMock())
 sys.modules.setdefault('pyperclip', MagicMock())
 sys.modules.setdefault('qdarkstyle', MagicMock())
 
-import tools.image_text_prompt_tools as _mod
+import image_text_prompt_tools as _mod
 
 ERROR_LOG_FILE = _mod.ERROR_LOG_FILE
 ROUNDING_DECIMAL_PLACE = _mod.ROUNDING_DECIMAL_PLACE

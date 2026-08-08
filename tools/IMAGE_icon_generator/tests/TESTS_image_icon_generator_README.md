@@ -8,5 +8,5 @@ Unit tests for `tools/image_icon_generator.py`, covering `emoji_codepoints`, `go
 
 ## Running
 ```bash
-python -m pytest tests/image_icon_generator -v
+python -m pytest tools/IMAGE_icon_generator/tests -v
 ```

@@ -8,5 +8,5 @@ Unit tests for `tools/image_editor_layered.py`, covering `Layer` class default a
 
 ## Running
 ```bash
-python -m pytest tests/image_editor_layered -v
+python -m pytest tools/IMAGE_editor_layered/tests -v
 ```

@@ -13,5 +13,5 @@ Test suite for `tools/image_text_prompt_tools.py` - a PyQt5 tool for parsing, co
 
 ## Running
 ```bash
-pytest tests/image_text_prompt_tools/ -v
+pytest tools/IMAGE_text_prompt_tools/tests/ -v
 ```

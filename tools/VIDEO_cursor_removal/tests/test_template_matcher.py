@@ -4,7 +4,7 @@ Tests for MultiScaleTemplateMatcher detection logic.
 import pytest
 import numpy as np
 import cv2
-from tools.VIDEO_cursor_removal import MultiScaleTemplateMatcher, DetectionResult
+from VIDEO_cursor_removal import MultiScaleTemplateMatcher, DetectionResult
 
 
 class TestMultiScaleTemplateMatcher:

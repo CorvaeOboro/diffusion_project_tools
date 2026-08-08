@@ -20,5 +20,5 @@ Test suite for `tools/video_add_audio.py` - a tool to add audio to video files u
 
 ## Running
 ```bash
-pytest tests/video_add_audio/ -v
+pytest tools/video_add_audio/ -v
 ```

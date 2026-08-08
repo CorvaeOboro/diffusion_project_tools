@@ -5,7 +5,7 @@ import os
 import pytest
 import numpy as np
 import cv2
-from tools.VIDEO_cursor_removal import (
+from VIDEO_cursor_removal import (
     create_mask_from_bbox,
     draw_bbox,
     imread_grayscale,

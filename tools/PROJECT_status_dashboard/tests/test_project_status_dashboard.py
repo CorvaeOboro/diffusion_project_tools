@@ -10,9 +10,6 @@ import sys
 import pytest
 from datetime import datetime
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 
 # ---- Extracted pure logic for testing ----
@@ -230,7 +227,7 @@ class TestModuleMetadata:
         sys.modules['tkinter.messagebox'] = MagicMock()
         try:
             import importlib
-            mod = importlib.import_module('tools.project_status_dashboard')
+            mod = importlib.import_module('project_status_dashboard')
             assert 'VERSION::' in mod.__doc__
             assert 'STATUS::' in mod.__doc__
         finally:

@@ -14,9 +14,6 @@ import sys
 import inspect
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 
@@ -27,10 +24,10 @@ for mod_name in [
 ]:
     sys.modules.setdefault(mod_name, MagicMock())
 
-import tools.image_review_and_rank as mod
+import image_review_and_rank as mod
 
 # Read the actual source file for structural inspection (class methods are mocked)
-_SOURCE_PATH = os.path.join(PROJECT_ROOT, 'tools', 'image_review_and_rank.py')
+_SOURCE_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'image_review_and_rank.py')
 with open(_SOURCE_PATH, 'r', encoding='utf-8') as _f:
     _FILE_SOURCE = _f.read()
 

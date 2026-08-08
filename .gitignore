@@ -203,3 +203,11 @@ tools/voice_action_organizer.json
 tools/VIDEO_music_sync.bat
 temp/
 VOICE_action_organizer.json
+notes/
+out/
+data_hidden/
+data/
+assets/
+backup/
+.curator/
+dev_output/

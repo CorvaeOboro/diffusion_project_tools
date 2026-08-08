@@ -7,9 +7,6 @@ import sys
 import types
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock, patch
 
@@ -21,7 +18,7 @@ for mod_name in [
 ]:
     sys.modules.setdefault(mod_name, MagicMock())
 
-from tools.video_review_and_rank_multi_project import resolve_ffmpeg_path
+from VIDEO_review_and_rank_multi_project import resolve_ffmpeg_path
 
 
 # ==================== resolve_ffmpeg_path ====================

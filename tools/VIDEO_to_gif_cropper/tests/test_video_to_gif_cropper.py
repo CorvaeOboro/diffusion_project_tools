@@ -10,9 +10,6 @@ import types
 import pytest
 import numpy as np
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 
@@ -39,7 +36,7 @@ sys.modules['tkinter.ttk'] = MagicMock()
 sys.modules['tkinter.filedialog'] = MagicMock()
 sys.modules.setdefault('PIL.ImageTk', MagicMock())
 
-from tools.video_to_gif_cropper import (
+from VIDEO_to_gif_cropper import (
     VIDEO_EXTENSIONS,
     DEFAULT_THRESHOLD,
     DEFAULT_DELAY_MS,

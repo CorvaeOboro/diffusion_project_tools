@@ -11,9 +11,6 @@ import sys
 import subprocess
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock, patch, PropertyMock
 import importlib
@@ -38,7 +35,7 @@ import tqdm as _tqdm_mod
 _tqdm_mod.tqdm = lambda x, **kw: x
 
 # Now import the module
-from tools.video_audio_batch_processor import (
+from VIDEO_audio_batch_processor import (
     apply_fade_to_chunks,
     match_target_amplitude,
     normalize_chunks,
@@ -158,7 +155,7 @@ class TestNormalizeChunks:
 class TestConcatenateChunks:
     def test_single_chunk_no_trailing_gap(self):
         # Mock AudioSegment.silent and AudioSegment.empty
-        from tools import video_audio_batch_processor as mod
+        import VIDEO_audio_batch_processor as mod
         mock_gap = FakeChunk(100)
         mock_empty = FakeChunk(0)
         with patch.object(mod, 'AudioSegment') as mock_as:
@@ -171,7 +168,7 @@ class TestConcatenateChunks:
             mock_as.empty.assert_called_once()
 
     def test_empty_chunks(self):
-        from tools import video_audio_batch_processor as mod
+        import VIDEO_audio_batch_processor as mod
         mock_empty = FakeChunk(0)
         with patch.object(mod, 'AudioSegment') as mock_as:
             mock_as.empty.return_value = mock_empty
@@ -183,10 +180,10 @@ class TestConcatenateChunks:
 # ==================== extract_audio_to_wav ====================
 
 class TestExtractAudioToWav:
-    @patch('tools.video_audio_batch_processor.subprocess.run')
+    @patch('VIDEO_audio_batch_processor.subprocess.run')
     def test_calls_ffmpeg_with_correct_args(self, mock_run):
         mock_run.return_value = MagicMock(returncode=0)
-        from tools.video_audio_batch_processor import extract_audio_to_wav
+        from VIDEO_audio_batch_processor import extract_audio_to_wav
         extract_audio_to_wav("input.mp4", "output.wav")
         mock_run.assert_called_once()
         cmd = mock_run.call_args[0][0]
@@ -194,9 +191,9 @@ class TestExtractAudioToWav:
         assert "output.wav" in cmd
         assert "-vn" in cmd
 
-    @patch('tools.video_audio_batch_processor.subprocess.run')
+    @patch('VIDEO_audio_batch_processor.subprocess.run')
     def test_raises_on_ffmpeg_failure(self, mock_run):
         mock_run.side_effect = subprocess.CalledProcessError(1, "ffmpeg")
-        from tools.video_audio_batch_processor import extract_audio_to_wav
+        from VIDEO_audio_batch_processor import extract_audio_to_wav
         with pytest.raises(subprocess.CalledProcessError):
             extract_audio_to_wav("bad.mp4", "out.wav")

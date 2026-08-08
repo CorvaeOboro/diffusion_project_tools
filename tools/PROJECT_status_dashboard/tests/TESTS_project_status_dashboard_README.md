@@ -8,5 +8,5 @@ Unit tests for `tools/project_status_dashboard.py`, covering folder exclusion lo
 
 ## Running
 ```bash
-python -m pytest tests/project_status_dashboard -v
+python -m pytest tools/PROJECT_status_dashboard/tests -v
 ```

@@ -12,11 +12,8 @@ import sys
 import re
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
-from tools.gen_project_prompt_entry import ItemDataEntryUI
+from gen_project_prompt_entry import ItemDataEntryUI
 
 
 # ---- Extracted pure logic for testing ----
@@ -200,11 +197,11 @@ class TestPromptWidgetConfig:
 
 class TestModuleMetadata:
     def test_version_present(self):
-        import tools.gen_project_prompt_entry as mod
+        import gen_project_prompt_entry as mod
         assert "VERSION::" in mod.__doc__
 
     def test_status_present(self):
-        import tools.gen_project_prompt_entry as mod
+        import gen_project_prompt_entry as mod
         assert "STATUS::active" in mod.__doc__
 
 

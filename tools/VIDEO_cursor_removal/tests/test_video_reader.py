@@ -3,7 +3,7 @@ Tests for VideoReader class.
 """
 import pytest
 import numpy as np
-from tools.VIDEO_cursor_removal import VideoReader
+from VIDEO_cursor_removal import VideoReader
 
 
 class TestVideoReader:

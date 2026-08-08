@@ -9,9 +9,6 @@ import os
 import sys
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 
@@ -23,7 +20,7 @@ for mod_name in [
 ]:
     sys.modules.setdefault(mod_name, MagicMock())
 
-from tools.image_metadata_badword_scanner import (
+from image_metadata_badword_scanner import (
     WordListType,
     ImageMetadataScanner,
     BadWordScannerCore,

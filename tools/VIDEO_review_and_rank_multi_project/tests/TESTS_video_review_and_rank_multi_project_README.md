@@ -8,5 +8,5 @@ Unit tests for `tools/video_review_and_rank_multi_project.py`, covering the `res
 
 ## Running
 ```bash
-python -m pytest tests/video_review_and_rank_multi_project -v
+python -m pytest tools/VIDEO_review_and_rank_multi_project/tests -v
 ```

@@ -48,5 +48,5 @@ Test suite for `tools/tensor_tools_all.py` - a multi-tool for interacting with t
 
 ## Running
 ```bash
-pytest tests/tensor_tools_all/ -v
+pytest tools/TENSOR_tools_all/tests/ -v
 ```

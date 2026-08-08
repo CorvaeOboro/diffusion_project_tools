@@ -18,5 +18,5 @@ Test suite for `tools/video_audio_batch_processor.py` - extracts audio from mult
 
 ## Running
 ```bash
-pytest tests/video_audio_batch_processor/ -v
+pytest tools/VIDEO_audio_batch_processor/tests/ -v
 ```

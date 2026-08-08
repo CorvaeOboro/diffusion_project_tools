@@ -8,5 +8,5 @@ Unit tests for `tools/VIDEO_music_sync.py`, covering `SyncPoint` and `SyncResult
 
 ## Running
 ```bash
-python -m pytest tests/VIDEO_music_sync -v
+python -m pytest tools/VIDEO_music_sync/tests -v
 ```

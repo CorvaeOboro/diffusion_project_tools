@@ -14,9 +14,6 @@ import argparse
 import pytest
 import numpy as np
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock, patch
 
@@ -31,7 +28,7 @@ for mod_name in [
 ]:
     sys.modules.setdefault(mod_name, MagicMock())
 
-from tools.VIDEO_music_sync import (
+from VIDEO_music_sync import (
     SyncPoint,
     SyncResult,
     apply_offset,
@@ -43,18 +40,18 @@ from tools.VIDEO_music_sync import (
 )
 
 # Patch librosa.onset.onset_strength for onset_envelope tests
-import tools.VIDEO_music_sync as _mod
+import VIDEO_music_sync as _mod
 
 
 # ==================== Module metadata ====================
 
 class TestModuleMetadata:
     def test_version_present(self):
-        src = open(os.path.join(PROJECT_ROOT, 'tools', 'VIDEO_music_sync.py'), encoding='utf-8').read()
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'VIDEO_music_sync.py'), encoding='utf-8').read()
         assert 'VERSION::' in src
 
     def test_status_present(self):
-        src = open(os.path.join(PROJECT_ROOT, 'tools', 'VIDEO_music_sync.py'), encoding='utf-8').read()
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'VIDEO_music_sync.py'), encoding='utf-8').read()
         assert 'STATUS:: working' in src or 'STATUS::working' in src
 
 

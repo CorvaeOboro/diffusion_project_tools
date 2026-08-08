@@ -12,5 +12,5 @@ Test suite for `tools/video_to_gif_cropper.py` - a Tkinter tool for cropping vid
 
 ## Running
 ```bash
-pytest tests/video_to_gif_cropper/ -v
+pytest tools/VIDEO_to_gif_cropper/tests/ -v
 ```

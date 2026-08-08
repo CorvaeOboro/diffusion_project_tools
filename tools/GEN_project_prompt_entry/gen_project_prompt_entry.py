@@ -13,52 +13,52 @@ a visual interface for prompt entry and review.
 
 TypeA Project Structure psds/pngs are in main folder :
     project_folder/
-    ├── item_example.psd                     # Source PSD file (or .png)
-    ├── item_example/                        # Item subfolder
-    │   ├── prompt/                          # Prompt files subfolder
-    │   │   ├── prompt_sdxl.md               # SDXL positive prompts
-    │   │   ├── prompt_sdxl_negative.md      # SDXL negative prompts
-    │   │   ├── prompt_sd15.md               # SD1.5 positive prompts
-    │   │   ├── prompt_sd15_negative.md      # SD1.5 negative prompts
-    │   │   ├── prompt_flux.md               # Additional notes/metadata
-    │   │   ├── prompt_video.md              # Video prompts
-    │   │   ├── prompt_video_wan22.md        # Video prompts for Wan2.2 model
-    │   │   └── prompt_florence.md           # Florence generated prompts
-    ├── item_exampleB.png                    # PNG file (no PSD needed)
-    ├── item_exampleB/                       # Item subfolder
-    │   ├── prompt/                          # Prompt files subfolder
-    │   │   ├── prompt_sdxl.md               # SDXL positive prompts
-    │   │   ├── ...                          # continued
+    |-- item_example.psd                     # Source PSD file (or .png)
+    |-- item_example/                        # Item subfolder
+    |   |-- prompt/                          # Prompt files subfolder
+    |   |   |-- prompt_sdxl.md               # SDXL positive prompts
+    |   |   |-- prompt_sdxl_negative.md      # SDXL negative prompts
+    |   |   |-- prompt_sd15.md               # SD1.5 positive prompts
+    |   |   |-- prompt_sd15_negative.md      # SD1.5 negative prompts
+    |   |   |-- prompt_flux.md               # Additional notes/metadata
+    |   |   |-- prompt_video.md              # Video prompts
+    |   |   |-- prompt_video_wan22.md        # Video prompts for Wan2.2 model
+    |   |   \-- prompt_florence.md           # Florence generated prompts
+    |-- item_exampleB.png                    # PNG file (no PSD needed)
+    |-- item_exampleB/                       # Item subfolder
+    |   |-- prompt/                          # Prompt files subfolder
+    |   |   |-- prompt_sdxl.md               # SDXL positive prompts
+    |   |   |-- ...                          # continued
 
 TypeB Project Structure psds/pngs are in subfolders:
     project_folder/
-    ├── item_example/                        # Item subfolder
-    │   ├── item_example.psd                 # Source PSD file (or .png)
-    │   ├── prompt/                          # Prompt files subfolder
-    │   │   ├── prompt_sdxl.md               # SDXL positive prompts
-    │   │   ├── ...                          # continued
-    ├── item_exampleB/                       # Item subfolder
-    │   ├── item_exampleB.png                # PNG file (no PSD needed)
-    │   ├── prompt/                          # Prompt files subfolder
-    │   │   ├── prompt_sdxl.md               # SDXL positive prompts
-    │   │   ├── ...                          # continued
+    |-- item_example/                        # Item subfolder
+    |   |-- item_example.psd                 # Source PSD file (or .png)
+    |   |-- prompt/                          # Prompt files subfolder
+    |   |   |-- prompt_sdxl.md               # SDXL positive prompts
+    |   |   |-- ...                          # continued
+    |-- item_exampleB/                       # Item subfolder
+    |   |-- item_exampleB.png                # PNG file (no PSD needed)
+    |   |-- prompt/                          # Prompt files subfolder
+    |   |   |-- prompt_sdxl.md               # SDXL positive prompts
+    |   |   |-- ...                          # continued
 
 TypeC Project Structure prompt-only (no PSD/PNG required):
     project_folder/
-    ├── item_example/                        # Item subfolder (no PSD/PNG)
-    │   ├── prompt/                          # Prompt files subfolder
-    │   │   ├── prompt_sdxl.md               # SDXL positive prompts
-    │   │   ├── prompt_video_wan22.md        # Video prompts for Wan2.2 model
-    │   │   ├── ...                          # continued
+    |-- item_example/                        # Item subfolder (no PSD/PNG)
+    |   |-- prompt/                          # Prompt files subfolder
+    |   |   |-- prompt_sdxl.md               # SDXL positive prompts
+    |   |   |-- prompt_video_wan22.md        # Video prompts for Wan2.2 model
+    |   |   |-- ...                          # continued
 
 TypeD Project Structure Upscale subfolder :
     project_folder/
-    ├── item_example.psd                     # low res PSD file (or .png)
-    ├── Upscale/                        # Upscale subfolder
-    │   ├── item_example.psd/                          # Source PSD file (or .png)
-    │   │   ├── item_example/               # Item subfolder
-    │   │   │   ├── prompt/                          # Prompt files subfolder
-    │   │   │   │   ├── prompt_sdxl.md               # SDXL positive prompts
+    |-- item_example.psd                     # low res PSD file (or .png)
+    |-- Upscale/                        # Upscale subfolder
+    |   |-- item_example.psd/                          # Source PSD file (or .png)
+    |   |   |-- item_example/               # Item subfolder
+    |   |   |   |-- prompt/                          # Prompt files subfolder
+    |   |   |   |   |-- prompt_sdxl.md               # SDXL positive prompts
 
 FEATURES TODO :
 - [ ] use florence and other llms to add to and modify a prompt toward a style guide and examples per the modeltype

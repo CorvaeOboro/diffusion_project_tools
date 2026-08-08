@@ -8,5 +8,5 @@ Unit tests for `tools/gen_project_prompt_entry.py`, covering MD file creation lo
 
 ## Running
 ```bash
-python -m pytest tests/gen_project_prompt_entry -v
+python -m pytest tools/GEN_project_prompt_entry/tests -v
 ```

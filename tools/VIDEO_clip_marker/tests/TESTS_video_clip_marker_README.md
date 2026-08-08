@@ -22,5 +22,5 @@ Test suite for `tools/video_clip_marker.py` - a Tkinter-based video review tool 
 
 ## Running
 ```bash
-pytest tests/video_clip_marker/ -v
+pytest tools/VIDEO_clip_marker/tests/ -v
 ```

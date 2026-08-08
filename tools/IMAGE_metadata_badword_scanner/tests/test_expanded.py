@@ -15,9 +15,6 @@ import json
 import inspect
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 
@@ -29,8 +26,8 @@ for mod_name in [
 ]:
     sys.modules.setdefault(mod_name, MagicMock())
 
-import tools.image_metadata_badword_scanner as mod
-from tools.image_metadata_badword_scanner import (
+import image_metadata_badword_scanner as mod
+from image_metadata_badword_scanner import (
     WordListType,
     ImageMetadataScanner,
     BadWordScannerCore,

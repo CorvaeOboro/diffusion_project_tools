@@ -9,7 +9,7 @@ import pytest
 import numpy as np
 import cv2
 from types import SimpleNamespace
-from tools.VIDEO_cursor_removal import VideoCursorRemovalApp
+from VIDEO_cursor_removal import VideoCursorRemovalApp
 
 
 # Reusable dummy that stands in for ``self`` (none of these helpers read self)

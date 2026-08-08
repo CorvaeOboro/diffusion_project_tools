@@ -16,9 +16,6 @@ import json
 import tempfile
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock, patch, PropertyMock
 
@@ -29,8 +26,8 @@ for mod_name in [
 ]:
     sys.modules.setdefault(mod_name, MagicMock())
 
-import tools.image_editor_layered as mod
-from tools.image_editor_layered import Layer, LayeredImageProject
+import IMAGE_editor_layered as mod
+from IMAGE_editor_layered import Layer, LayeredImageProject
 
 
 # ==================== Module Metadata ====================

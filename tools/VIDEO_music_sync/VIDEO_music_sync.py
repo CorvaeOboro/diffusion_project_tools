@@ -470,29 +470,29 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         # Legend for waveform colors (inline with button)
         load_layout.addWidget(QtWidgets.QLabel('Similarity:'))
         
-        lbl_strong = QtWidgets.QLabel('█ Strong (>0.7)')
+        lbl_strong = QtWidgets.QLabel('# Strong (>0.7)')
         lbl_strong.setStyleSheet('color: #00ff00; font-weight: bold;')
         load_layout.addWidget(lbl_strong)
         
-        lbl_medium = QtWidgets.QLabel('█ Medium (>0.4)')
+        lbl_medium = QtWidgets.QLabel('# Medium (>0.4)')
         lbl_medium.setStyleSheet('color: #5080c0; font-weight: bold;')
         load_layout.addWidget(lbl_medium)
         
-        lbl_weak = QtWidgets.QLabel('█ Weak (>0.0)')
+        lbl_weak = QtWidgets.QLabel('# Weak (>0.0)')
         lbl_weak.setStyleSheet('color: #7060a0; font-weight: bold;')
         load_layout.addWidget(lbl_weak)
         
-        lbl_poor = QtWidgets.QLabel('█ Poor (<0.0)')
+        lbl_poor = QtWidgets.QLabel('# Poor (<0.0)')
         lbl_poor.setStyleSheet('color: #404040; font-weight: bold;')
         load_layout.addWidget(lbl_poor)
         
         load_layout.addWidget(QtWidgets.QLabel('  |  Beats:'))
         
-        lbl_video_beats = QtWidgets.QLabel('█ Video')
+        lbl_video_beats = QtWidgets.QLabel('# Video')
         lbl_video_beats.setStyleSheet('color: #00c8ff; font-weight: bold;')
         load_layout.addWidget(lbl_video_beats)
         
-        lbl_target_beats = QtWidgets.QLabel('█ Target (offset adjusted)')
+        lbl_target_beats = QtWidgets.QLabel('# Target (offset adjusted)')
         lbl_target_beats.setStyleSheet('color: #ff00ff; font-weight: bold;')
         load_layout.addWidget(lbl_target_beats)
         
@@ -510,7 +510,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         manual_layout.addWidget(QtWidgets.QLabel('Manual Offset (seconds):'))
         
         # Beat snap buttons
-        self.btn_prev_beat = QtWidgets.QPushButton('◄ Prev Beat')
+        self.btn_prev_beat = QtWidgets.QPushButton('< Prev Beat')
         self.btn_prev_beat.clicked.connect(self.snap_to_prev_beat)
         self.btn_prev_beat.setStyleSheet("""
             QPushButton {
@@ -531,7 +531,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         self.spin_manual_offset.valueChanged.connect(self.on_manual_offset_changed)
         manual_layout.addWidget(self.spin_manual_offset)
         
-        self.btn_next_beat = QtWidgets.QPushButton('Next Beat ►')
+        self.btn_next_beat = QtWidgets.QPushButton('Next Beat >')
         self.btn_next_beat.clicked.connect(self.snap_to_next_beat)
         self.btn_next_beat.setStyleSheet("""
             QPushButton {
@@ -580,7 +580,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         playback_layout.addWidget(self.btn_play)
         
         # Pause button
-        self.btn_pause = QtWidgets.QPushButton('⏸ Pause')
+        self.btn_pause = QtWidgets.QPushButton('|| Pause')
         self.btn_pause.clicked.connect(self.stop_playback)
         self.btn_pause.setEnabled(False)
         self.btn_pause.setStyleSheet("""
@@ -600,7 +600,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         """)
         playback_layout.addWidget(self.btn_pause)
         
-        self.btn_mute_video = QtWidgets.QPushButton('🔊 Video Audio')
+        self.btn_mute_video = QtWidgets.QPushButton('[sound] Video Audio')
         self.btn_mute_video.setCheckable(True)
         self.btn_mute_video.clicked.connect(self.toggle_video_mute)
         self.btn_mute_video.setStyleSheet("""
@@ -618,7 +618,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         """)
         playback_layout.addWidget(self.btn_mute_video)
         
-        self.btn_mute_target = QtWidgets.QPushButton('🔊 Target Audio')
+        self.btn_mute_target = QtWidgets.QPushButton('[sound] Target Audio')
         self.btn_mute_target.setCheckable(True)
         self.btn_mute_target.clicked.connect(self.toggle_target_mute)
         self.btn_mute_target.setStyleSheet("""
@@ -703,7 +703,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         run_layout.addSpacing(20)
         
         # Export button (moved here from playback section)
-        self.btn_export = QtWidgets.QPushButton('📁 Export Video with Current Offset')
+        self.btn_export = QtWidgets.QPushButton('[folder] Export Video with Current Offset')
         self.btn_export.clicked.connect(self.export_video)
         self.btn_export.setStyleSheet("""
             QPushButton {
@@ -913,7 +913,7 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
             # Create button text with all scores
             btn_text = f"#{i}: {offset:+.2f}s | Chroma:{chroma:.3f} Combined:{combined:.3f} Onset:{onset:.3f}"
             if is_selected:
-                btn_text = f"★ {btn_text} (SELECTED)"
+                btn_text = f"* {btn_text} (SELECTED)"
             
             btn = QtWidgets.QPushButton(btn_text)
             btn.clicked.connect(lambda _, o=offset: self.apply_candidate_offset(o))
@@ -1251,17 +1251,17 @@ class VideoMusicSyncGUI(QtWidgets.QWidget):
         """Toggle video audio mute."""
         self.video_muted = self.btn_mute_video.isChecked()
         if self.video_muted:
-            self.btn_mute_video.setText('🔇 Video Audio (Muted)')
+            self.btn_mute_video.setText('[mute] Video Audio (Muted)')
         else:
-            self.btn_mute_video.setText('🔊 Video Audio')
+            self.btn_mute_video.setText('[sound] Video Audio')
     
     def toggle_target_mute(self):
         """Toggle target audio mute."""
         self.target_muted = self.btn_mute_target.isChecked()
         if self.target_muted:
-            self.btn_mute_target.setText('🔇 Target Audio (Muted)')
+            self.btn_mute_target.setText('[mute] Target Audio (Muted)')
         else:
-            self.btn_mute_target.setText('🔊 Target Audio')
+            self.btn_mute_target.setText('[sound] Target Audio')
     
     def export_video(self):
         """Export video with current manual offset."""

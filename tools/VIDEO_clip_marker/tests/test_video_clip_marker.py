@@ -11,9 +11,6 @@ import sys
 import json
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock, patch, PropertyMock
 
@@ -31,7 +28,7 @@ sys.modules.setdefault('PIL', _mock_pil)
 sys.modules.setdefault('PIL.Image', _mock_pil)
 sys.modules.setdefault('PIL.ImageTk', _mock_pil_imagetk)
 
-from tools.video_clip_marker import (
+from VIDEO_clip_marker import (
     VIDEO_EXTENSIONS,
     CLIP_FRAME_COUNT,
     VideoReviewClipGenerator,
@@ -176,28 +173,28 @@ class TestGetUpdateDelayMs:
         app.fps = 30.0
         app.playback_speed_var.get.return_value = 1.0
         delay = app.get_update_delay_ms()
-        assert delay == 33  # 1000/30 ≈ 33
+        assert delay == 33  # 1000/30 ~= 33
 
     def test_60fps_1x_speed(self):
         app = _make_app()
         app.fps = 60.0
         app.playback_speed_var.get.return_value = 1.0
         delay = app.get_update_delay_ms()
-        assert delay == 17  # 1000/60 ≈ 17
+        assert delay == 17  # 1000/60 ~= 17
 
     def test_30fps_2x_speed(self):
         app = _make_app()
         app.fps = 30.0
         app.playback_speed_var.get.return_value = 2.0
         delay = app.get_update_delay_ms()
-        assert delay == 17  # 1000/60 ≈ 17
+        assert delay == 17  # 1000/60 ~= 17
 
     def test_30fps_half_speed(self):
         app = _make_app()
         app.fps = 30.0
         app.playback_speed_var.get.return_value = 0.5
         delay = app.get_update_delay_ms()
-        assert delay == 67  # 1000/15 ≈ 67
+        assert delay == 67  # 1000/15 ~= 67
 
     def test_zero_fps_defaults(self):
         app = _make_app()

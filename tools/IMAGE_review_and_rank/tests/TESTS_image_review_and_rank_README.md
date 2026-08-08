@@ -8,5 +8,5 @@ Unit tests for `tools/image_review_and_rank.py`, covering extracted pure logic f
 
 ## Running
 ```bash
-python -m pytest tests/image_review_and_rank -v
+python -m pytest tools/IMAGE_review_and_rank/tests -v
 ```

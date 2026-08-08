@@ -1,26 +1,27 @@
 """
 DEV Run Tests - Pytest Batch Runner with Dated Reports
 -----------------------------
-Discovers and runs pytest test suites from the tests/ directory, organized by
-tool subfolder. Generates dated reports in dev/dev_output/ following the same
-per-tool subfolder convention as DEV_batch_runner.py.
+Discovers and runs pytest test suites from tools/*/tests/ subfolders.
+Each tool's tests are self-contained and run in isolation. Generates dated
+reports in dev/dev_output/ following the same per-tool subfolder convention
+as DEV_batch_runner.py.
 
 Output structure:
     dev/dev_output/
-    ├── VIDEO_cursor_removal/
-    │   └── 202603212200/
-    │       ├── pytest_report.json      # detailed test results
-    │       └── test_summary.json       # summary alongside other dev reports
-    └── image_review_and_rank_multi_project/
-        └── 202603212200/
-            └── ...
+    |-- VIDEO_cursor_removal/
+    |   \-- 202603212200/
+    |       |-- pytest_report.json      # detailed test results
+    |       \-- test_summary.json       # summary alongside other dev reports
+    \-- image_review_and_rank_multi_project/
+        \-- 202603212200/
+            \-- ...
 
 Usage:
     python DEV_run_tests.py                              # test all tools
     python DEV_run_tests.py --tool VIDEO_cursor_removal  # test one tool
     python DEV_run_tests.py --verbose                    # show full pytest output live
 
-VERSION::20250321
+VERSION::20260808
 STATUS::working
 """
 
@@ -36,7 +37,7 @@ from dataclasses import dataclass, field
 #//===========================================================================
 DEV_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(DEV_DIR, '..'))
-TESTS_DIR = os.path.join(PROJECT_ROOT, 'tests')
+TOOLS_DIR = os.path.join(PROJECT_ROOT, 'tools')
 DEV_OUTPUT_DIR = os.path.join(DEV_DIR, 'dev_output')
 
 
@@ -83,20 +84,23 @@ class TestRunner:
         self.results: List[ToolTestResult] = []
 
     def discover_test_suites(self) -> List[str]:
-        """Find all tool subfolders in tests/ that contain test files."""
+        """Find all tools/*/tests/ subfolders that contain test files."""
         suites = []
-        if not os.path.isdir(TESTS_DIR):
+        if not os.path.isdir(TOOLS_DIR):
             return suites
-        for entry in sorted(os.listdir(TESTS_DIR)):
-            suite_dir = os.path.join(TESTS_DIR, entry)
-            if not os.path.isdir(suite_dir):
+        for entry in sorted(os.listdir(TOOLS_DIR)):
+            tool_dir = os.path.join(TOOLS_DIR, entry)
+            if not os.path.isdir(tool_dir):
                 continue
             if entry.startswith('__') or entry.startswith('.'):
+                continue
+            tests_dir = os.path.join(tool_dir, 'tests')
+            if not os.path.isdir(tests_dir):
                 continue
             # Check that it contains at least one test_*.py file
             has_tests = any(
                 f.startswith('test_') and f.endswith('.py')
-                for f in os.listdir(suite_dir)
+                for f in os.listdir(tests_dir)
             )
             if has_tests:
                 suites.append(entry)
@@ -152,16 +156,19 @@ class TestRunner:
 
     def run_suite(self, tool_name: str) -> ToolTestResult:
         """Run pytest on a single tool's test suite."""
-        suite_dir = os.path.join(TESTS_DIR, tool_name)
+        suite_dir = os.path.join(TOOLS_DIR, tool_name, 'tests')
         result = ToolTestResult(tool_name=tool_name, test_dir=suite_dir)
         out_dir = self._ensure_output_dir(tool_name)
 
         # Build pytest command
+        # --import-mode=importlib avoids module-name collisions between tools
+        # that share test file basenames (e.g. test_expanded.py, test_utilities.py)
         cmd = [
             sys.executable, '-m', 'pytest',
             suite_dir,
             '-v',
             '--tb=short',
+            '--import-mode=importlib',
         ]
 
         # JSON report via pytest-json-report if available, otherwise fall back to stdout parsing
@@ -336,7 +343,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument('--tool', default=None,
-                        help="Run tests for a single tool (subfolder name in tests/)")
+                        help="Run tests for a single tool (tool folder name in tools/)")
     parser.add_argument('--verbose', action='store_true',
                         help="Show full pytest output for each suite")
     args = parser.parse_args()
@@ -353,7 +360,7 @@ def main():
 
     # Determine suites to run
     if args.tool:
-        suite_dir = os.path.join(TESTS_DIR, args.tool)
+        suite_dir = os.path.join(TOOLS_DIR, args.tool, 'tests')
         if not os.path.isdir(suite_dir):
             print(f"Test suite not found: {suite_dir}")
             print(f"Available suites: {', '.join(runner.discover_test_suites()) or '(none)'}")
@@ -362,8 +369,8 @@ def main():
     else:
         suites = runner.discover_test_suites()
         if not suites:
-            print(f"No test suites found in {TESTS_DIR}")
-            print("Create a subfolder in tests/ with test_*.py files to get started.")
+            print(f"No test suites found in {TOOLS_DIR}/*/tests/")
+            print("Create a tests/ subfolder in a tool directory with test_*.py files to get started.")
             sys.exit(1)
 
     runner.run_all(suites)

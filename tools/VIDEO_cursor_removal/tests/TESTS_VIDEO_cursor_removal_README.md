@@ -108,7 +108,7 @@ template matching with `cv2.matchTemplate(TM_CCOEFF_NORMED)`.
 | `test_multi_scale_detects` | Detection works across scales [0.5, 1.0, 1.5] | Cursors vary in size - multi-scale is essential |
 | `test_refresh_templates` | `refresh_templates()` replaces template set | User adds/removes cursor images during a session |
 | `test_early_stop` | `early_stop_at` parameter doesn't break detection | Optimization that stops scanning after a high-confidence match |
-| `test_tiny_template_filtered` | Templates scaling below 3×3 are excluded from cache | Prevents `cv2.matchTemplate` errors on degenerate inputs |
+| `test_tiny_template_filtered` | Templates scaling below 3x3 are excluded from cache | Prevents `cv2.matchTemplate` errors on degenerate inputs |
 | `test_template_name_includes_scale` | Result's `template_name` contains `@scale` | UI displays which template and scale produced each detection |
 
 **8 tests** - Uses structured gradient patches (not uniform white) because
@@ -131,7 +131,7 @@ Tests the video file I/O wrapper that provides frame-by-frame access to video fi
 | `test_open_nonexistent_video` | Missing file -> `frame_count=0`, no crash | User may drag-drop a deleted file |
 | `test_release_twice_no_crash` | Double release is safe | App calls release on close, video switch, and destruction |
 
-**7 tests** - Uses a synthetic 5-frame 32×32 mp4 created by the `sample_video` fixture.
+**7 tests** - Uses a synthetic 5-frame 32x32 mp4 created by the `sample_video` fixture.
 No real video files are needed, keeping tests fast and portable.
 
 ---
@@ -163,7 +163,7 @@ now serve as **regression guards** for those fixes:
 | `DetectionResult(name=, scale=)` - wrong kwargs in GPU matcher | Changed to `template_name=`, `frame_index=` | `test_basic_construction`, `test_negative_frame_index` |
 | `prev_frame()` double-decrement - skipped a frame every call | Removed second decrement line | `test_read_frame_out_of_bounds_negative` (boundary behavior) |
 | `any` used instead of `Any` in type hints | Import `Any` from typing | (caught by mypy, not pytest) |
-| Orientation binning `% 180` with 360° checks | Fixed bin boundaries | (logic fix, not directly testable without trueform samples) |
+| Orientation binning `% 180` with 360 deg checks | Fixed bin boundaries | (logic fix, not directly testable without trueform samples) |
 
 ---
 
@@ -176,4 +176,4 @@ When adding new tests to this suite:
 3. **Create or extend** a `test_{component}.py` file
 4. **Import directly**: `from tools.VIDEO_cursor_removal import {function_or_class}`
 5. **Use structured test data** - gradient patches, random noise with seeds, not uniform arrays
-6. **Run**: `python -m pytest tests/VIDEO_cursor_removal/ -v`
+6. **Run**: `python -m pytest tools/VIDEO_cursor_removal/tests/ -v`

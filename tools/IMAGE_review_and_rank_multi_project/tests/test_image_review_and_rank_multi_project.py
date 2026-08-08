@@ -8,9 +8,6 @@ import sys
 import json
 import pytest
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 
@@ -22,7 +19,7 @@ for mod_name in [
 ]:
     sys.modules.setdefault(mod_name, MagicMock())
 
-from tools.image_review_and_rank_multi_project import VALID_IMAGE_EXTS
+from image_review_and_rank_multi_project import VALID_IMAGE_EXTS
 
 
 # ==================== Constants ====================

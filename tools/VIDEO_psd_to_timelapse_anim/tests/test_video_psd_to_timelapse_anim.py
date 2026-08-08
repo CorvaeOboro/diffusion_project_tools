@@ -13,9 +13,6 @@ import types
 import pytest
 import numpy as np
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
 
 from unittest.mock import MagicMock
 
@@ -45,7 +42,7 @@ sys.modules.setdefault('photoshop.api', MagicMock())
 sys.modules.setdefault('photoshop.api.constants', MagicMock())
 sys.modules.setdefault('photoshop.api.enumerations', MagicMock())
 
-from tools.video_psd_to_timelapse_anim import (
+from VIDEO_psd_to_timelapse_anim import (
     resolve_delete_frames_behavior,
     compute_frame_difference_score,
     apply_similarity_interpolation,
@@ -237,9 +234,9 @@ class TestImagesAreSimilar:
 
 class TestModuleMetadata:
     def test_version_in_docstring(self):
-        import tools.video_psd_to_timelapse_anim as mod
+        import VIDEO_psd_to_timelapse_anim as mod
         assert "VERSION::" in mod.__doc__
 
     def test_status_in_docstring(self):
-        import tools.video_psd_to_timelapse_anim as mod
+        import VIDEO_psd_to_timelapse_anim as mod
         assert "STATUS::" in mod.__doc__

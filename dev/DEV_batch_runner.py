@@ -8,18 +8,18 @@ security, and dependency review.
 
 Output structure:
     dev/dev_output/
-    ├── video_combine/
-    │   └── 202603202256/              # YYYYMMDDHHMM batch timestamp
-    │       ├── validation_report.json
-    │       ├── test_report.json
-    │       ├── linter_report.json
-    │       ├── vulture_report.json
-    │       ├── bandit_report.json
-    │       └── dependency_report.json
-    ├── video_webp_pingpong/
-    │   └── 202603202256/
-    │       └── ...
-    └── ...
+    |-- video_combine/
+    |   \-- 202603202256/              # YYYYMMDDHHMM batch timestamp
+    |       |-- validation_report.json
+    |       |-- test_report.json
+    |       |-- linter_report.json
+    |       |-- vulture_report.json
+    |       |-- bandit_report.json
+    |       \-- dependency_report.json
+    |-- video_webp_pingpong/
+    |   \-- 202603202256/
+    |       \-- ...
+    \-- ...
 
 Usage:
     python DEV_batch_runner.py                          # analyze all tools
@@ -265,7 +265,7 @@ class BatchRunner:
                            if self._should_run_analysis(t['name'])]
         analyses_per_tool = len(active_analyses)
 
-        print(f"Analyzing {total_tools} tool(s) × {analyses_per_tool} analyses "
+        print(f"Analyzing {total_tools} tool(s) x {analyses_per_tool} analyses "
               f"= {total_tools * analyses_per_tool} runs")
         print(f"Active analyses: {', '.join(active_analyses)}")
         print("")

@@ -3,10 +3,18 @@ ascii_clean.py — Scan the repository for disallowed non-ASCII symbols (em-dash
 arrows, circled digits, warning signs, emojis, smart quotes, etc.) and emit a
 Markdown report with optional auto-fix.
 
+In addition to the curated DISALLOWED list of named characters, this tool
+enforces a strict ASCII-only policy: ANY character with a code point above
+U+007F is flagged as a violation. This catches all emojis (U+1F300-U+1FAFF),
+CJK characters, Greek letters, mathematical symbols, and any other stray
+unicode that the curated list might miss. Character names are resolved via
+unicodedata.name() so the report identifies exactly what was found.
+
 Usage:
     python dev/DEV_ascii_clean.py
     python dev/DEV_ascii_clean.py --iterations
     python dev/DEV_ascii_clean.py --fix --apply
+    python dev/DEV_ascii_clean.py --fix --fix-unknown --apply
     python dev/DEV_ascii_clean.py --filter .md
     python dev/DEV_ascii_clean.py --targets tools dev tests docs
 
@@ -18,6 +26,8 @@ With --iterations:
     dev/iterations/<DATE>/summary.json
 """
 
+#region imports
+# stdlib imports
 from __future__ import annotations
 
 import argparse
@@ -25,18 +35,22 @@ import datetime
 import json
 import re
 import sys
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
-# ---------------------------------------------------------------------------
-# Configuration defaults
-# ---------------------------------------------------------------------------
+#endregion
 
+#region config
+# Configuration: paths, file extensions, skip lists, DISALLOWED char table, fix replacements, escape regex
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
 SCRIPT_DIR = Path(__file__).resolve().parent
+
 DEFAULT_ITERATIONS_DIR = SCRIPT_DIR / "iterations"
-DEFAULT_TARGETS = ["tools", "dev", "tests", "docs"]
+
+DEFAULT_TARGETS = ["tools", "dev", "docs"]
 
 def default_output_path() -> Path:
     """Return a datetime-prefixed output path in the script's directory."""
@@ -44,6 +58,7 @@ def default_output_path() -> Path:
     return SCRIPT_DIR / f"ascii_clean_{timestamp}.txt"
 
 # Extensions to audit as text files
+
 TEXT_EXTENSIONS = {
     ".py", ".json", ".md", ".txt", ".yml", ".yaml", ".ini", ".xml",
     ".bat", ".cfg", ".conf", ".csv", ".html", ".toml", ".sh", ".ps1",
@@ -52,6 +67,7 @@ TEXT_EXTENSIONS = {
 
 # Directories to skip entirely (only non-source cache/build/venv dirs;
 # all actual project content is audited)
+
 SKIP_DIR_NAMES = {
     ".git", "node_modules", ".venv", "venv", "__pycache__",
     ".pytest_cache", ".mypy_cache",
@@ -59,17 +75,34 @@ SKIP_DIR_NAMES = {
 }
 
 # Extra path globs to skip (matched against relative posix path)
+
 SKIP_PATH_PATTERNS = {
     # Exclude self: this file contains the disallowed-char reference tables
     "dev/DEV_ascii_clean.py",
     # Iteration / output folders produced by the dev tools themselves
     "dev/iterations/*",
+    # Exclude this tool's own output files (they contain \uXXXX escape
+    # sequences in report content and would self-trigger violations)
+    "dev/ascii_clean_*.txt",
+    # Explicitly exempted: this tool generates icons and uses emoji as
+    # intentional content (one of the very few files allowed non-ASCII).
+    # The whole directory is exempted so its tests (which use emoji literals
+    # and escape sequences to verify emoji functionality) are also covered.
+    "tools/IMAGE_icon_generator/*",
 }
 
 # Characters that must never appear in source (with their unicode code points).
+
 DISALLOWED: dict[str, str] = {
     "\u00a7": "SECTION SIGN",
+    "\u00a9": "COPYRIGHT SIGN",
+    "\u00b0": "DEGREE SIGN",
+    "\u00b1": "PLUS-MINUS SIGN",
+    "\u00b2": "SUPERSCRIPT TWO",
     "\u00b4": "ACUTE ACCENT (potential smart-quote variant)",
+    "\u00b7": "MIDDLE DOT",
+    "\u00d7": "MULTIPLICATION SIGN",
+    "\u2010": "HYPHEN",
     "\u2013": "EN DASH",
     "\u2014": "EM DASH",
     "\u2018": "LEFT SINGLE QUOTATION MARK",
@@ -80,32 +113,70 @@ DISALLOWED: dict[str, str] = {
     "\u2026": "HORIZONTAL ELLIPSIS",
     "\u2190": "LEFT ARROW",
     "\u2192": "RIGHT ARROW",
+    "\u2193": "DOWNWARDS ARROW",
     "\u21a9": "LEFT ARROW WITH HOOK",
     "\u21bb": "CLOCKWISE OPEN CIRCLE ARROW",
+    "\u2208": "ELEMENT OF",
+    "\u2248": "ALMOST EQUAL TO",
     "\u2460": "CIRCLED DIGIT ONE",
     "\u2461": "CIRCLED DIGIT TWO",
     "\u2462": "CIRCLED DIGIT THREE",
     "\u2463": "CIRCLED DIGIT FOUR",
     "\u2464": "CIRCLED DIGIT FIVE",
     "\u2465": "CIRCLED DIGIT SIX",
-    "\u25b6": "BLACK RIGHT-POINTING TRIANGLE",
+    "\u2500": "BOX DRAWINGS LIGHT HORIZONTAL",
+    "\u2502": "BOX DRAWINGS LIGHT VERTICAL",
+    "\u2514": "BOX DRAWINGS LIGHT UP AND RIGHT",
+    "\u251c": "BOX DRAWINGS LIGHT VERTICAL AND RIGHT",
+    "\u2588": "FULL BLOCK",
     "\u25a0": "BLACK SQUARE",
+    "\u25b2": "BLACK UP-POINTING TRIANGLE",
+    "\u25b6": "BLACK RIGHT-POINTING TRIANGLE",
+    "\u25ba": "BLACK RIGHT-POINTING POINTER",
+    "\u25bc": "BLACK DOWN-POINTING TRIANGLE",
+    "\u25c4": "BLACK LEFT-POINTING POINTER",
     "\u25c6": "BLACK DIAMOND",
+    "\u25cf": "BLACK CIRCLE",
+    "\u2605": "BLACK STAR",
+    "\u2610": "BALLOT BOX",
+    "\u2611": "BALLOT BOX WITH CHECK",
     "\u26a0": "WARNING SIGN",
+    "\u2705": "WHITE HEAVY CHECK MARK",
     "\u2713": "CHECK MARK",
     "\u2714": "HEAVY CHECK MARK",
     "\u2716": "HEAVY MULTIPLICATION X",
     "\u2717": "BALLOT X",
+    "\u274c": "CROSS MARK",
     "\u279c": "HEAVY ROUND-TIPPED RIGHT ARROW",
     "\u27f6": "LONG RIGHT ARROW",
     "\u00a0": "NO-BREAK SPACE",
+    "\u03c0": "GREEK SMALL LETTER PI",
+    "\u2328": "KEYBOARD",
+    "\u23ed": "BLACK RIGHT-POINTING DOUBLE TRIANGLE WITH VERTICAL BAR",
+    "\u23ee": "BLACK LEFT-POINTING DOUBLE TRIANGLE WITH VERTICAL BAR",
+    "\u23f8": "DOUBLE VERTICAL BAR",
+    "\ufe0f": "VARIATION SELECTOR-16",
     "\U0001f504": "CLOCKWISE RIGHTWARDS AND LEFTWARDS OPEN CIRCLE ARROWS",
+    "\U0001f507": "SPEAKER WITH CANCELLATION STROKE",
+    "\U0001f50a": "SPEAKER WITH THREE SOUND WAVES",
+    "\U0001f4c1": "FILE FOLDER",
+    "\U0001f4cb": "CLIPBOARD",
+    "\U0001f3af": "DIRECT HIT",
+    "\U0001f4cd": "ROUND PUSHPIN",
 }
 
 # Safe ASCII replacements used by --fix.
+
 FIX_REPLACEMENTS: dict[str, str] = {
     "\u00a7": "(section)",
+    "\u00a9": "(c)",
+    "\u00b0": " deg",
+    "\u00b1": "+/-",
+    "\u00b2": "^2",
     "\u00b4": "'",
+    "\u00b7": ".",
+    "\u00d7": "x",
+    "\u2010": "-",
     "\u2013": "-",
     "\u2014": "-",
     "\u2018": "'",
@@ -116,36 +187,66 @@ FIX_REPLACEMENTS: dict[str, str] = {
     "\u2026": "...",
     "\u2190": "<-",
     "\u2192": "->",
+    "\u2193": "v",
     "\u21a9": "<-",
     "\u21bb": "~>",
+    "\u2208": "in",
+    "\u2248": "~=",
     "\u2460": "(1)",
     "\u2461": "(2)",
     "\u2462": "(3)",
     "\u2463": "(4)",
     "\u2464": "(5)",
     "\u2465": "(6)",
-    "\u25b6": ">",
+    "\u2500": "-",
+    "\u2502": "|",
+    "\u2514": "\\",
+    "\u251c": "|",
+    "\u2588": "#",
     "\u25a0": "[#]",
+    "\u25b2": "^",
+    "\u25b6": ">",
+    "\u25ba": ">",
+    "\u25bc": "v",
+    "\u25c4": "<",
     "\u25c6": "*",
+    "\u25cf": "o",
+    "\u2605": "*",
+    "\u2610": "[ ]",
+    "\u2611": "[x]",
     "\u26a0": "(!)",
+    "\u2705": "[OK]",
     "\u2713": "[OK]",
     "\u2714": "[OK]",
     "\u2716": "[X]",
     "\u2717": "[X]",
+    "\u274c": "[X]",
     "\u279c": "->",
     "\u27f6": "->",
     "\u00a0": " ",
+    "\u03c0": "pi",
+    "\u2328": "[kbd]",
+    "\u23ed": ">>|",
+    "\u23ee": "|<<",
+    "\u23f8": "||",
+    "\ufe0f": "",
     "\U0001f504": "",
+    "\U0001f507": "[mute]",
+    "\U0001f50a": "[sound]",
+    "\U0001f4c1": "[folder]",
+    "\U0001f4cb": "[list]",
+    "\U0001f3af": "[target]",
+    "\U0001f4cd": "[pin]",
 }
 
 # Also catch unicode escape sequences written as \uXXXX or \UXXXXXXXX in source.
+
 ESCAPE_PATTERN = re.compile(r"\\u[0-9a-fA-F]{4}|\\U[0-9a-fA-F]{8}")
 
-# ---------------------------------------------------------------------------
-# Data model
-# ---------------------------------------------------------------------------
+#endregion
 
-@dataclass
+#region model
+# Data model: Violation and FileResult dataclasses
 class Violation:
     rule_id: str
     line_num: int
@@ -157,6 +258,7 @@ class Violation:
 
 
 @dataclass
+
 class FileResult:
     relpath: Path
     lines: int
@@ -166,11 +268,10 @@ class FileResult:
     def has_violations(self) -> bool:
         return len(self.violations) > 0
 
+#endregion
 
-# ---------------------------------------------------------------------------
-# File enumeration
-# ---------------------------------------------------------------------------
-
+#region scan
+# File enumeration: skip rules, target traversal, file reading
 def should_skip(relpath: Path) -> bool:
     """Return True if the file should be skipped."""
     posix = relpath.as_posix()
@@ -185,12 +286,10 @@ def should_skip(relpath: Path) -> bool:
 
     return False
 
-
 def _glob_match(path: str, pattern: str) -> bool:
     """Very simple glob matcher for * and ?."""
     regex = "^" + re.escape(pattern).replace(r"\*", ".*?").replace(r"\?", ".") + "$"
     return bool(re.match(regex, path))
-
 
 def iter_target_files(root: Path, targets: list[str]) -> Iterable[Path]:
     """Yield all audit-target files under the given target subdirectories,
@@ -209,7 +308,6 @@ def iter_target_files(root: Path, targets: list[str]) -> Iterable[Path]:
                 continue
             yield relpath
 
-
 def read_file_data(path: Path) -> tuple[str, list[str]] | None:
     """Return (text, lines_with_endings). None on failure."""
     try:
@@ -219,23 +317,34 @@ def read_file_data(path: Path) -> tuple[str, list[str]] | None:
     except OSError:
         return None
 
+#endregion
 
-# ---------------------------------------------------------------------------
-# Rule implementations
-# ---------------------------------------------------------------------------
-
+#region rules
+# Detection rules: three-pass check (curated, escapes, catch-all) + snippet sanitizer
 def check_file(relpath: Path, text: str, lines: list[str]) -> list[Violation]:
-    """Check a single file for disallowed unicode symbols."""
+    """Check a single file for disallowed unicode symbols.
+
+    Runs three passes per line:
+      1. Curated DISALLOWED dict (named characters with known fix replacements)
+      2. Unicode escape sequences \\uXXXX / \\UXXXXXXXX that map to non-ASCII
+      3. Catch-all: any literal character with code point > U+007F not already
+         caught by pass 1 (catches all emojis, CJK, Greek, etc.)
+    """
     violations: list[Violation] = []
 
     for i, line in enumerate(lines, start=1):
-        # 1) literal unicode characters
+        # Track columns already flagged by the curated list so the catch-all
+        # does not double-report the same character.
+        flagged_cols: set[int] = set()
+
+        # 1) curated literal unicode characters
         for ch, name in DISALLOWED.items():
             idx = -1
             while True:
                 idx = line.find(ch, idx + 1)
                 if idx == -1:
                     break
+                flagged_cols.add(idx)
                 violations.append(Violation(
                     "disallowed_unicode_symbol",
                     i,
@@ -251,14 +360,13 @@ def check_file(relpath: Path, text: str, lines: list[str]) -> list[Violation]:
             esc = m.group(0)
             try:
                 cp = int(esc[2:], 16)
-                ch = chr(cp)
-                name = DISALLOWED.get(ch, f"UNKNOWN U+{cp:04X}")
             except Exception:
-                name = f"UNKNOWN {esc}"
-                ch = esc
-            # Only flag if it maps to a known disallowed char
-            if name.startswith("UNKNOWN") and ch not in DISALLOWED:
                 continue
+            # Only flag escapes that map to non-ASCII code points
+            if cp <= 0x7F:
+                continue
+            ch = chr(cp)
+            name = DISALLOWED.get(ch) or unicodedata.name(ch, f"U+{cp:04X}")
             violations.append(Violation(
                 "disallowed_unicode_escape",
                 i,
@@ -269,24 +377,52 @@ def check_file(relpath: Path, text: str, lines: list[str]) -> list[Violation]:
                 is_escape=True,
             ))
 
+        # 3) catch-all: any literal non-ASCII character not already flagged
+        for idx, ch in enumerate(line):
+            if ord(ch) <= 0x7F:
+                continue
+            if idx in flagged_cols:
+                continue
+            name = unicodedata.name(ch, f"U+{ord(ch):04X}")
+            violations.append(Violation(
+                "non_ascii_character",
+                i,
+                idx + 1,
+                ch,
+                name,
+                _snippet(line),
+                is_escape=False,
+            ))
+
     return violations
 
-
 def _snippet(line: str, trim_to: int = 80) -> str:
-    """Return a safe, truncated snippet of a line."""
+    """Return a safe, ASCII-only, truncated snippet of a line.
+
+    Non-ASCII characters are replaced with [U+XXXX] so the report itself
+    stays ASCII-clean and can be displayed on any terminal encoding.
+    """
     s = line.rstrip("\n").rstrip("\r")
+    # Replace non-ASCII chars with [U+XXXX] for safe display
+    s = "".join(
+        ch if ord(ch) <= 0x7F else f"[U+{ord(ch):04X}]"
+        for ch in s
+    )
     if len(s) > trim_to:
         s = s[:trim_to] + "..."
     return s.replace("`", "'")
 
+#endregion
 
-# ---------------------------------------------------------------------------
-# Auto-fix
-# ---------------------------------------------------------------------------
-
-def fix_file(path: Path) -> bool:
+#region fix
+# Auto-fix: replace known chars and optionally unknown non-ASCII with '?'
+def fix_file(path: Path, fix_unknown: bool = False) -> bool:
     """Replace disallowed unicode symbols and escape sequences with safe ASCII.
     Returns True if the file was modified.
+
+    By default only characters in FIX_REPLACEMENTS are replaced. When
+    fix_unknown is True, any remaining non-ASCII character is replaced
+    with '?' as a visible placeholder.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -294,23 +430,49 @@ def fix_file(path: Path) -> bool:
         return False
 
     new_text = text
-    # 1) literal characters
+    # 1) literal characters with known replacements
     for ch, repl in FIX_REPLACEMENTS.items():
         new_text = new_text.replace(ch, repl)
-    # 2) escape sequences (longer escapes first to avoid partial overlaps)
-    for ch, repl in sorted(FIX_REPLACEMENTS.items(), key=lambda kv: -len(kv[0])):
-        esc = ch.encode("ascii", "backslashreplace").decode("ascii")
+    # 2) escape sequences: try \uNNNN and \UNNNNNNNN forms.
+    #    (Python's backslashreplace uses \xNN for cp < 0x100 which won't
+    #    match the \uNNNN form that appears in source code, so we generate
+    #    the explicit escape forms ourselves.)
+    for ch, repl in sorted(FIX_REPLACEMENTS.items(), key=lambda kv: -ord(kv[0])):
+        cp = ord(ch)
+        if cp <= 0xFFFF:
+            esc = f"\\u{cp:04x}"
+        else:
+            esc = f"\\U{cp:08x}"
         new_text = new_text.replace(esc, repl)
+        # Also try the uppercase hex variant some editors produce
+        if cp <= 0xFFFF:
+            esc_upper = f"\\u{cp:04X}"
+        else:
+            esc_upper = f"\\U{cp:08X}"
+        new_text = new_text.replace(esc_upper, repl)
+    # 3) catch-all: replace any remaining non-ASCII literal with '?'
+    if fix_unknown:
+        new_text = "".join(
+            ch if ord(ch) <= 0x7F else "?"
+            for ch in new_text
+        )
 
     if new_text != text:
         path.write_text(new_text, encoding="utf-8")
         return True
     return False
 
+#endregion
 
-# ---------------------------------------------------------------------------
-# Markdown rendering
-# ---------------------------------------------------------------------------
+#region report
+# Output generation: Markdown report rendering and JSON summary
+def _safe_display(ch: str) -> str:
+    """Return an ASCII-safe representation of a character for report display."""
+    if ch.startswith("\\"):
+        return ch  # already an escape sequence string like \uXXXX
+    if ord(ch) <= 0x7F:
+        return ch
+    return f"U+{ord(ch):04X}"
 
 def render_markdown(results: list[FileResult]) -> str:
     out: list[str] = []
@@ -318,6 +480,11 @@ def render_markdown(results: list[FileResult]) -> str:
     total_files = len(results)
     files_with_violations = sum(1 for r in results if r.has_violations)
     total_violations = sum(len(r.violations) for r in results)
+    fixable_violations = sum(
+        1 for r in results for v in r.violations
+        if v.char in FIX_REPLACEMENTS
+    )
+    unfixable_violations = total_violations - fixable_violations
 
     # Aggregate by character + name so escape sequences get correct names
     char_counts: dict[str, int] = {}
@@ -341,16 +508,19 @@ def render_markdown(results: list[FileResult]) -> str:
     out.append(f"| Files scanned | {total_files} |")
     out.append(f"| Files with violations | {files_with_violations} |")
     out.append(f"| Total violations | {total_violations} |")
+    out.append(f"| Fixable (known replacement) | {fixable_violations} |")
+    out.append(f"| Unfixable (use --fix-unknown for '?') | {unfixable_violations} |")
     out.append("")
 
     out.append("## Violations by Symbol")
     out.append("")
-    out.append("| Symbol | Name | Count |")
-    out.append("|---|---|---:|")
+    out.append("| Symbol | Name | Count | Fixable |")
+    out.append("|---|---|---:|---|")
     for ch, count in sorted(char_counts.items(), key=lambda kv: -kv[1]):
         name = char_names.get(ch, "UNKNOWN")
-        display = ch if not ch.startswith("\\") else ch
-        out.append(f"| `{display}` | {name} | {count} |")
+        display = _safe_display(ch)
+        fixable = "yes" if ch in FIX_REPLACEMENTS else "no"
+        out.append(f"| `{display}` | {name} | {count} | {fixable} |")
     out.append("")
 
     out.append("## Details")
@@ -362,14 +532,14 @@ def render_markdown(results: list[FileResult]) -> str:
 
         out.append(f"### `{r.relpath.as_posix()}` ({r.lines} lines)")
         out.append("")
-        out.append("| Line | Col | Symbol | Name | Snippet |")
-        out.append("|---:|---:|---|---|---|")
+        out.append("| Line | Col | Rule | Symbol | Name | Snippet |")
+        out.append("|---:|---:|---|---|---|---|")
         for v in r.violations:
             kind = "escape" if v.is_escape else "literal"
-            display = v.char if not v.char.startswith("\\") else v.char
+            display = _safe_display(v.char)
             snippet = v.snippet.replace("|", "\\|")
             out.append(
-                f"| {v.line_num} | {v.col} | `{display}` ({kind}) | {v.name} | `{snippet}` |"
+                f"| {v.line_num} | {v.col} | {v.rule_id} | `{display}` ({kind}) | {v.name} | `{snippet}` |"
             )
         out.append("")
 
@@ -378,11 +548,6 @@ def render_markdown(results: list[FileResult]) -> str:
         out.append("")
 
     return "\n".join(out) + "\n"
-
-
-# ---------------------------------------------------------------------------
-# JSON summary
-# ---------------------------------------------------------------------------
 
 def build_summary(results: list[FileResult]) -> dict:
     total_files = len(results)
@@ -419,11 +584,10 @@ def build_summary(results: list[FileResult]) -> dict:
         "violations_by_file": file_map,
     }
 
+#endregion
 
-# ---------------------------------------------------------------------------
-# Iteration folder helper
-# ---------------------------------------------------------------------------
-
+#region iter
+# Iteration folder helper: dated output directory resolution
 def resolve_iteration_dir(base: Path, name: str | None) -> Path:
     today = datetime.datetime.now().strftime("%Y-%m-%d")
     if name:
@@ -438,11 +602,10 @@ def resolve_iteration_dir(base: Path, name: str | None) -> Path:
     candidate.mkdir(parents=True, exist_ok=True)
     return candidate
 
+#endregion
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
-
+#region cli
+# CLI: argument parser definition
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__,
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -460,11 +623,17 @@ def parse_args() -> argparse.Namespace:
                    help="Only audit paths containing this substring (case-insensitive)")
     p.add_argument("--fix", action="store_true",
                    help="Replace disallowed symbols with safe ASCII equivalents")
+    p.add_argument("--fix-unknown", action="store_true",
+                   help="Also replace unknown non-ASCII chars (not in the fix table) with '?'. "
+                        "Requires --fix --apply to take effect.")
     p.add_argument("--apply", action="store_true",
                    help="Actually perform --fix replacements. Without this, only prints planned actions.")
     return p.parse_args()
 
+#endregion
 
+#region main
+# Entry point: scan/fix/write workflow and exit code
 def main() -> int:
     args = parse_args()
 
@@ -493,6 +662,8 @@ def main() -> int:
     if args.fix:
         fixable = [r for r in results if r.has_violations]
         print(f"[info] {len(fixable)} file(s) contain disallowed symbols.")
+        if args.fix_unknown:
+            print("[info] --fix-unknown: unknown non-ASCII chars will be replaced with '?'.")
         if not args.apply:
             print("[dry-run] Would fix the following files:")
             for r in fixable:
@@ -503,7 +674,7 @@ def main() -> int:
             print("[apply] Fixing files...")
             for r in fixable:
                 full_path = REPO_ROOT / r.relpath
-                if fix_file(full_path):
+                if fix_file(full_path, fix_unknown=args.fix_unknown):
                     print(f"  [fixed] {r.relpath.as_posix()}")
                     fixed_count += 1
             print(f"[apply] {fixed_count} file(s) modified.")
@@ -548,3 +719,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+#endregion
