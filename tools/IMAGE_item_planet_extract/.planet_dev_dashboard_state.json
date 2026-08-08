@@ -1,0 +1,171 @@
+{
+  "paths": {
+    "planets_2d_folder": "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\planets_2d",
+    "planets_blender_folder": "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\planets_3d",
+    "compositor_planets_in": "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\planets_2d",
+    "compositor_out": "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\dataset",
+    "benchmark_dataset": "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\dataset",
+    "benchmark_out": "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\benchmark"
+  },
+  "history": [
+    {
+      "script": "planet_2d_generator.py",
+      "args": [
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\planets_2d",
+        "--count",
+        "50",
+        "--size",
+        "256",
+        "--method",
+        "gradient",
+        "--rings-prob",
+        "0.150"
+      ],
+      "started": 1777000502.9515297,
+      "finished": 1777000504.4443345,
+      "exit_code": 0,
+      "summary": {}
+    },
+    {
+      "script": "planet_blender_orchestrator.py",
+      "args": [
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\planets_3d",
+        "--wedge",
+        "{\"items\": [{\"surface_material\": \"rocky\", \"atmosphere_thickness\": 0.0}, {\"surface_material\": \"rocky\", \"atmosphere_thickness\": 0.3}, {\"surface_material\": \"gas_giant\", \"atmosphere_thickness\": 0.2}, {\"surface_material\": \"ice\", \"atmosphere_thickness\": 0.1}]}",
+        "--addon",
+        "planet_gen",
+        "--resolution",
+        "512",
+        "--dry-run"
+      ],
+      "started": 1777000504.7600138,
+      "finished": 1777000504.8356466,
+      "exit_code": 0,
+      "summary": {}
+    },
+    {
+      "script": "planet_compositor.py",
+      "args": [
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\planets_2d",
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\dataset",
+        "--scenes",
+        "100",
+        "--size",
+        "768",
+        "768",
+        "--planets-per-scene",
+        "1",
+        "5",
+        "--glow-prob",
+        "0.600",
+        "--nebula-prob",
+        "0.400",
+        "--viz"
+      ],
+      "started": 1777000505.1487465,
+      "finished": 1777000534.7994099,
+      "exit_code": 0,
+      "summary": {}
+    },
+    {
+      "script": "detection_benchmark.py",
+      "args": [
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\dataset",
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\benchmark",
+        "--method",
+        "hough_sweep",
+        "--iou",
+        "0.500",
+        "--csv"
+      ],
+      "started": 1777000535.113355,
+      "finished": 1777000692.238289,
+      "exit_code": 0,
+      "summary": {}
+    },
+    {
+      "script": "planet_2d_generator.py",
+      "args": [
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\planets_2d",
+        "--count",
+        "50",
+        "--size",
+        "256",
+        "--method",
+        "gradient",
+        "--rings-prob",
+        "0.150"
+      ],
+      "started": 1777003200.201851,
+      "finished": 1777003201.2727191,
+      "exit_code": 0,
+      "summary": {}
+    },
+    {
+      "script": "planet_blender_orchestrator.py",
+      "args": [
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\planets_3d",
+        "--wedge",
+        "{\"items\": [{\"surface_material\": \"rocky\", \"atmosphere_thickness\": 0.0}, {\"surface_material\": \"rocky\", \"atmosphere_thickness\": 0.3}, {\"surface_material\": \"gas_giant\", \"atmosphere_thickness\": 0.2}, {\"surface_material\": \"ice\", \"atmosphere_thickness\": 0.1}]}",
+        "--addon",
+        "planet_gen",
+        "--resolution",
+        "512",
+        "--dry-run"
+      ],
+      "started": 1777003201.58457,
+      "finished": 1777003201.6439285,
+      "exit_code": 0,
+      "summary": {}
+    },
+    {
+      "script": "planet_compositor.py",
+      "args": [
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\planets_2d",
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\dataset",
+        "--scenes",
+        "100",
+        "--size",
+        "768",
+        "768",
+        "--planets-per-scene",
+        "1",
+        "5",
+        "--glow-prob",
+        "0.600",
+        "--nebula-prob",
+        "0.400",
+        "--viz"
+      ],
+      "started": 1777003201.95013,
+      "finished": 1777003236.0363982,
+      "exit_code": 0,
+      "summary": {}
+    },
+    {
+      "script": "detection_benchmark.py",
+      "args": [
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\dataset",
+        "D:\\CODE\\SD_PROJECT_TOOLS\\tools\\image_ITEM_planet_extract\\out\\smoke\\benchmark",
+        "--method",
+        "hough_sweep",
+        "--iou",
+        "0.500",
+        "--csv"
+      ],
+      "started": 1777003236.3498127,
+      "finished": 1777003391.2602177,
+      "exit_code": 0,
+      "summary": {}
+    }
+  ],
+  "bests": {
+    "benchmark_hough_sweep": {
+      "f1": 0.4340770791075051,
+      "mean_iou": 0.880692387753679,
+      "precision": 0.4885844748858447,
+      "recall": 0.3905109489051095,
+      "when": 1777003391.2683215
+    }
+  }
+}
