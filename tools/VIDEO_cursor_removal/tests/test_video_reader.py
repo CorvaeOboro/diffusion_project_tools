@@ -10,9 +10,9 @@ class TestVideoReader:
     def test_open_valid_video(self, sample_video):
         reader = VideoReader(sample_video)
         assert reader.frame_count == 5
-        assert reader.w == 32
-        assert reader.h == 32
-        assert reader.fps > 0
+        assert reader.frame_width == 32
+        assert reader.frame_height == 32
+        assert reader.frames_per_second > 0
         reader.release()
 
     def test_read_frame_zero(self, sample_video):

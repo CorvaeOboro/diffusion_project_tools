@@ -130,7 +130,7 @@ class TestInpaintFrame:
         frame[20:30, 20:30] = (0, 0, 255)  # red square
         mask = np.zeros((50, 50), dtype=np.uint8)
         mask[20:30, 20:30] = 255
-        result = inpaint_frame(frame, mask, method="telea", radius=3)
+        result = inpaint_frame(frame, mask, inpaint_method="telea", inpaint_radius=3)
         assert result.shape == frame.shape
         # Inpainted region should no longer be pure red
         assert not np.array_equal(result[25, 25], [0, 0, 255])
@@ -139,7 +139,7 @@ class TestInpaintFrame:
         frame = np.full((30, 30, 3), 128, dtype=np.uint8)
         mask = np.zeros((30, 30), dtype=np.uint8)
         mask[10:20, 10:20] = 255
-        result = inpaint_frame(frame, mask, method="ns", radius=5)
+        result = inpaint_frame(frame, mask, inpaint_method="ns", inpaint_radius=5)
         assert result.shape == frame.shape
 
     def test_empty_mask_returns_original(self):

@@ -28,10 +28,18 @@ sys.modules.setdefault('PIL', _mock_pil)
 sys.modules.setdefault('PIL.Image', _mock_pil)
 sys.modules.setdefault('PIL.ImageTk', _mock_pil_imagetk)
 
+import cv2
+import numpy as np
+
 from VIDEO_clip_marker import (
     VIDEO_EXTENSIONS,
     CLIP_FRAME_COUNT,
     VideoReviewClipGenerator,
+    PreviewProxyBuilder,
+    format_timecode,
+    format_ruler_label,
+    choose_tick_interval,
+    get_proxy_path,
 )
 
 
@@ -66,6 +74,17 @@ def _make_app():
     app.include_audio_var.get.return_value = False
     app.speed_label = MagicMock()
     app.canvas = MagicMock()
+    app.marker_canvas.winfo_width.return_value = 520
+    app.marker_canvas.winfo_height.return_value = 56
+    app.time_label = MagicMock()
+    app.frame_label = MagicMock()
+    app.preview_cap = None
+    app.proxy_builder = None
+    app._last_read_index = -2
+    app._last_frame = None
+    app._render_pending = False
+    app._play_clock = None
+    app._canvas_image_id = None
     return app
 
 
@@ -318,3 +337,146 @@ class TestScrubState:
         app.was_playing = False
         app.on_scrub_end(MagicMock())
         assert app.is_playing is False
+
+
+# ==================== Time formatting / ruler ====================
+
+class TestFormatting:
+    def test_format_timecode(self):
+        assert format_timecode(0) == "00:00:00.000"
+        assert format_timecode(83.456) == "00:01:23.456"
+        assert format_timecode(3723.5) == "01:02:03.500"
+
+    def test_format_timecode_negative_clamped(self):
+        assert format_timecode(-5) == "00:00:00.000"
+
+    def test_ruler_label_seconds(self):
+        assert format_ruler_label(75, 5) == "1:15"
+        assert format_ruler_label(3725, 60) == "1:02:05"
+
+    def test_ruler_label_subsecond(self):
+        assert format_ruler_label(1.5, 0.5) == "0:01.5"
+        assert format_ruler_label(1.9999, 0.1) == "0:02.0"
+
+    def test_choose_tick_interval(self):
+        assert choose_tick_interval(10, 1000) == 1  # 100 px/s
+        assert choose_tick_interval(600, 1000) == 60
+        assert choose_tick_interval(0, 1000) is None
+        assert choose_tick_interval(10**7, 100) == 3600
+
+
+# ==================== Timeline mapping ====================
+
+class TestTimelineMapping:
+    def test_roundtrip(self):
+        app = _make_app()
+        app.frame_count = 301
+        for f in (0, 1, 150, 299, 300):
+            assert app.x_to_frame(app.frame_to_x(f, 520), 520) == f
+
+    def test_x_clamped(self):
+        app = _make_app()
+        app.frame_count = 100
+        assert app.x_to_frame(-50, 520) == 0
+        assert app.x_to_frame(5000, 520) == 99
+
+
+# ==================== Seek / markers ====================
+
+class TestSeekAndMarkers:
+    def test_seek_clamps_and_schedules_render(self):
+        app = _make_app()
+        app.cap = MagicMock()
+        app.frame_count = 100
+        app.seek(500)
+        assert app.current_frame_index == 99
+        app.root.after_idle.assert_called_once()
+        app.seek(-3)
+        assert app.current_frame_index == 0
+        app.root.after_idle.assert_called_once()  # coalesced while a render is pending
+
+    def test_seek_without_video_noop(self):
+        app = _make_app()
+        app.seek(10)
+        assert app.current_frame_index == 0
+
+    def test_jump_marker(self):
+        app = _make_app()
+        app.markers = [10, 50, 90]
+        app.current_frame_index = 50
+        with patch.object(app, 'seek') as seek:
+            app.jump_marker(1)
+            seek.assert_called_with(90)
+            app.jump_marker(-1)
+            seek.assert_called_with(10)
+
+    def test_delete_marker_near_playhead(self, tmp_path):
+        app = _make_app()
+        app.cap = MagicMock()
+        app.video_files = [str(tmp_path / "v.mp4")]
+        app.frame_count = 200
+        app.markers = [20, 100]
+        app.current_frame_index = 105
+        app.delete_marker()
+        assert app.markers == [20]
+
+    def test_delete_marker_too_far(self, tmp_path):
+        app = _make_app()
+        app.cap = MagicMock()
+        app.video_files = [str(tmp_path / "v.mp4")]
+        app.markers = [20]
+        app.current_frame_index = 150
+        app.delete_marker()
+        assert app.markers == [20]
+
+
+# ==================== Preview proxy ====================
+
+def _write_test_video(path, frames=24, size=(320, 240), fps=24):
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*'MJPG'), fps, size)
+    for i in range(frames):
+        img = np.full((size[1], size[0], 3), i * 10 % 255, dtype=np.uint8)
+        writer.write(img)
+    writer.release()
+
+
+class TestPreviewProxy:
+    def test_proxy_path_changes_with_settings_and_mtime(self, tmp_path):
+        src = tmp_path / "clip.avi"
+        src.write_bytes(b"x")
+        p1 = get_proxy_path(str(src), 360, cache_dir=str(tmp_path))
+        assert p1 != get_proxy_path(str(src), 480, cache_dir=str(tmp_path))
+        os.utime(src, ns=(1, 1))
+        assert p1 != get_proxy_path(str(src), 360, cache_dir=str(tmp_path))
+        assert p1.endswith(".avi")
+
+    def test_builder_creates_downscaled_proxy_with_same_frame_count(self, tmp_path):
+        src = tmp_path / "src.avi"
+        _write_test_video(src, frames=24)
+        proxy = str(tmp_path / "cache" / "proxy.avi")
+        builder = PreviewProxyBuilder(str(src), proxy, max_height=120)
+        builder.run()
+        assert builder.error is None
+        assert builder.done and builder.progress == 1.0
+        cap = cv2.VideoCapture(proxy)
+        assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == 24
+        assert int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) == 120
+        assert int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) == 160
+        cap.release()
+        assert [f for f in os.listdir(tmp_path / "cache") if ".part" in f] == []
+
+    def test_builder_cancelled_leaves_no_file(self, tmp_path):
+        src = tmp_path / "src.avi"
+        _write_test_video(src, frames=10)
+        proxy = str(tmp_path / "proxy.avi")
+        builder = PreviewProxyBuilder(str(src), proxy, max_height=120)
+        builder.cancel()
+        builder.run()
+        assert builder.done
+        assert not os.path.exists(proxy)
+        assert [f for f in os.listdir(tmp_path) if ".part" in f] == []
+
+    def test_builder_bad_source_reports_error(self, tmp_path):
+        builder = PreviewProxyBuilder(str(tmp_path / "missing.mp4"), str(tmp_path / "p.avi"), 120)
+        builder.run()
+        assert builder.done and builder.error

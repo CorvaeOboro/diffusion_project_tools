@@ -2,232 +2,570 @@
 VIDEO image sequence to animated webp converter 
 
 drag drop images and specify delay per frame , export to an animated webp a higher quality looping gif 
+preview the frames in order , click drag to rearrange , reverse the order , limit max width / height ( proportional resize )
 
-VERSION::20250913
+VERSION::20261212
 STATUS::working
 """
 
 import sys
 import os
 import re
-from typing import List
+from typing import List, Optional
 
 import imageio
+import numpy as np
 from PIL import Image
 
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QLabel, QVBoxLayout, QHBoxLayout,
     QLineEdit, QPushButton, QProgressBar, QFileDialog, QSpinBox,
-    QCheckBox
+    QCheckBox, QListWidget, QListWidgetItem, QListView, QAbstractItemView, QShortcut
 )
 from PyQt5.QtCore import (
-    Qt, QThreadPool, QRunnable, pyqtSignal, QObject
+    Qt, QThreadPool, QRunnable, pyqtSignal, QObject, QSize, QTimer
 )
-from PyQt5.QtGui import QDragEnterEvent, QDropEvent
+from PyQt5.QtGui import (
+    QDragEnterEvent, QDropEvent, QIcon, QPixmap, QImage, QImageReader, QColor, QPainter, QPen,
+    QCursor, QKeySequence
+)
 
 
-# ====================  Helper utilities =============================
-VALID_IMG_EXT = (
+#region CONFIG
+VALID_IMAGE_EXTENSIONS = (
     ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"
 )
 
+FRAME_THUMBNAIL_SIZE = 96
+ANIMATED_PREVIEW_SIZE = 220
 
-def natural_key(s: str):
+PIL_LANCZOS_FILTER = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
+#endregion
+
+
+#region IMGUTIL
+def natural_sort_key(filename_text: str):
     """Key function for natural file sorting (numbers in names).
     Example: img2 < img10 while still lexicographically reasonable.
     """
-    return [int(text) if text.isdigit() else text.lower() for text in re.split(r'(\d+)', s)]
+    return [
+        int(name_part) if name_part.isdigit() else name_part.lower()
+        for name_part in re.split(r'(\d+)', filename_text)
+    ]
 
 
-def list_images_in_folder(folder: str) -> List[str]:
-    if not os.path.isdir(folder):
+def list_images_in_folder(folder_path: str) -> List[str]:
+    if not os.path.isdir(folder_path):
         return []
-    files = [os.path.join(folder, f) for f in os.listdir(folder)]
-    imgs = [f for f in files if os.path.splitext(f)[1].lower() in VALID_IMG_EXT and os.path.isfile(f)]
-    imgs.sort(key=lambda p: natural_key(os.path.basename(p)))
-    return imgs
+    all_folder_paths = [
+        os.path.join(folder_path, folder_entry) for folder_entry in os.listdir(folder_path)]
+    folder_image_paths = [
+        image_path for image_path in all_folder_paths
+        if os.path.splitext(image_path)[1].lower() in VALID_IMAGE_EXTENSIONS
+        and os.path.isfile(image_path)]
+    folder_image_paths.sort(key=lambda image_path: natural_sort_key(os.path.basename(image_path)))
+    return folder_image_paths
 
 
-# ====================  Worker signal definitions =============================
-class WorkerSignals(QObject):
-    progress = pyqtSignal(int, int, str)  # current, total, message
+def fit_frame_size(source_width: int, source_height: int,
+                   max_output_width: Optional[int], max_output_height: Optional[int]):
+    """Proportionally fit (source_width, source_height) inside the enabled max bounds (downscale only)."""
+    resize_scale = 1.0
+    if max_output_width:
+        resize_scale = min(resize_scale, max_output_width / source_width)
+    if max_output_height:
+        resize_scale = min(resize_scale, max_output_height / source_height)
+    return max(1, round(source_width * resize_scale)), max(1, round(source_height * resize_scale))
+
+
+def load_frame_thumbnail(image_path: str, thumbnail_size: int = FRAME_THUMBNAIL_SIZE) -> QPixmap:
+    image_reader = QImageReader(image_path)
+    image_reader.setAutoTransform(True)
+    source_image_size = image_reader.size()
+    if source_image_size.isValid():
+        source_image_size.scale(thumbnail_size, thumbnail_size, Qt.KeepAspectRatio)
+        image_reader.setScaledSize(source_image_size)
+    thumbnail_image = image_reader.read()
+    if thumbnail_image.isNull():
+        # Fallback to Pillow for formats missing a Qt image plugin
+        try:
+            pil_fallback_image = Image.open(image_path).convert("RGBA")
+            pil_fallback_image.thumbnail((thumbnail_size, thumbnail_size), PIL_LANCZOS_FILTER)
+            rgba_pixel_bytes = pil_fallback_image.tobytes("raw", "RGBA")
+            thumbnail_image = QImage(
+                rgba_pixel_bytes, pil_fallback_image.width, pil_fallback_image.height,
+                pil_fallback_image.width * 4, QImage.Format_RGBA8888).copy()
+        except Exception:
+            placeholder_pixmap = QPixmap(thumbnail_size, thumbnail_size)
+            placeholder_pixmap.fill(QColor("#3A2A2A"))
+            return placeholder_pixmap
+    return QPixmap.fromImage(thumbnail_image)
+#endregion
+
+
+#region WORKER
+class WebPBuildWorkerSignals(QObject):
+    progress = pyqtSignal(int, int, str)  # current frame, total frames, message
     error = pyqtSignal(str)               # error text
     finished = pyqtSignal(str)            # output path on completion
 
 
-# ====================  Worker that builds animated WebP =============================
 class BuildWebPWorker(QRunnable):
-    def __init__(self, image_paths: List[str], out_path: str, delay_ms: int, quality: int, lossless: bool):
+    def __init__(self, frame_image_paths: List[str], output_webp_path: str, frame_delay_ms: int,
+                 webp_quality: int, webp_lossless: bool,
+                 max_frame_width: Optional[int] = None, max_frame_height: Optional[int] = None):
         super().__init__()
-        self.image_paths = image_paths
-        self.out_path = out_path
-        self.delay_ms = max(1, int(delay_ms))
-        self.quality = max(1, min(100, int(quality)))
-        self.lossless = bool(lossless)
-        self.signals = WorkerSignals()
+        self.frame_image_paths = frame_image_paths
+        self.output_webp_path = output_webp_path
+        self.frame_delay_ms = max(1, int(frame_delay_ms))
+        self.webp_quality = max(1, min(100, int(webp_quality)))
+        self.webp_lossless = bool(webp_lossless)
+        self.max_frame_width = max_frame_width
+        self.max_frame_height = max_frame_height
+        self.signals = WebPBuildWorkerSignals()
 
     def run(self):
         try:
             self._build_webp()
-            self.signals.finished.emit(self.out_path)
-        except Exception as e:
-            self.signals.error.emit(str(e))
+            self.signals.finished.emit(self.output_webp_path)
+        except Exception as worker_exception:
+            self.signals.error.emit(str(worker_exception))
 
     def _build_webp(self):
-        total = len(self.image_paths)
-        if total == 0:
+        frame_total = len(self.frame_image_paths)
+        if frame_total == 0:
             raise ValueError("No images to process.")
 
-        frames = []
-        for i, p in enumerate(self.image_paths, start=1):
-            self.signals.progress.emit(i, total, f"Reading {os.path.basename(p)} ({i}/{total})")
-            img = Image.open(p).convert("RGBA")
-            frames.append(img)
+        rgba_frames = []
+        for frame_number, frame_path in enumerate(self.frame_image_paths, start=1):
+            self.signals.progress.emit(
+                frame_number, frame_total,
+                f"Reading {os.path.basename(frame_path)} ({frame_number}/{frame_total})")
+            frame_image = Image.open(frame_path).convert("RGBA")
+            if self.max_frame_width or self.max_frame_height:
+                resized_frame_size = fit_frame_size(
+                    frame_image.width, frame_image.height, self.max_frame_width, self.max_frame_height)
+                if resized_frame_size != frame_image.size:
+                    frame_image = frame_image.resize(resized_frame_size, PIL_LANCZOS_FILTER)
+            rgba_frames.append(frame_image)
 
-        durations = [self.delay_ms for _ in frames]
+        frame_durations_ms = [self.frame_delay_ms for _ in rgba_frames]
 
         # Prefer Pillow save for full control, fallback to imageio if needed
-        out_dir = os.path.dirname(self.out_path)
-        if out_dir and not os.path.exists(out_dir):
-            os.makedirs(out_dir, exist_ok=True)
+        output_folder = os.path.dirname(self.output_webp_path)
+        if output_folder and not os.path.exists(output_folder):
+            os.makedirs(output_folder, exist_ok=True)
 
         # Try Pillow first (generally better for animated webp control)
         try:
-            frames[0].save(
-                self.out_path,
+            rgba_frames[0].save(
+                self.output_webp_path,
                 format="WEBP",
                 save_all=True,
-                append_images=frames[1:],
+                append_images=rgba_frames[1:],
                 loop=0,                    # infinite
-                duration=durations,
+                duration=frame_durations_ms,
                 method=6,
-                lossless=self.lossless,
-                quality=self.quality,
+                lossless=self.webp_lossless,
+                quality=self.webp_quality,
             )
         except Exception:
             # Fallback to imageio if some Pillow builds lack expected args
-            arrs = [imageio.v3.imread(p) for p in self.image_paths]
+            frame_arrays = [np.asarray(rgba_frame) for rgba_frame in rgba_frames]
             try:
                 imageio.mimwrite(
-                    self.out_path,
-                    arrs,
+                    self.output_webp_path,
+                    frame_arrays,
                     format='webp',
-                    duration=[d/1000.0 for d in durations],  # seconds
+                    duration=[delay_ms / 1000.0 for delay_ms in frame_durations_ms],  # seconds
                     loop=0,
-                    lossless=self.lossless,
-                    quality=self.quality,
+                    lossless=self.webp_lossless,
+                    quality=self.webp_quality,
                     method=6,
                 )
             except TypeError:
                 imageio.mimwrite(
-                    self.out_path,
-                    arrs,
+                    self.output_webp_path,
+                    frame_arrays,
                     format='webp',
-                    duration=[d/1000.0 for d in durations],
+                    duration=[delay_ms / 1000.0 for delay_ms in frame_durations_ms],
                     loop=0,
-                    lossless=self.lossless,
-                    quality=self.quality,
+                    lossless=self.webp_lossless,
+                    quality=self.webp_quality,
                 )
+#endregion
 
 
-# ====================  The main GUI widget =============================
+#region FRAMLIST
+class FrameListWidget(QListWidget):
+    """Thumbnail grid of frames.
+    Internal reordering uses plain mouse press / move / release (no OS drag-and-drop, so no
+    'forbidden' cursor). External file drops from the OS are forwarded via external_files_dropped.
+    """
+    external_files_dropped = pyqtSignal(list)
+    reorder_requested = pyqtSignal(list, int)  # dragged rows, insertion row
+
+    REORDER_AUTOSCROLL_MARGIN = 40
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setViewMode(QListView.IconMode)
+        self.setMovement(QListView.Static)
+        self.setFlow(QListView.LeftToRight)
+        self.setWrapping(True)
+        self.setResizeMode(QListView.Adjust)
+        self.setUniformItemSizes(True)
+        self.setIconSize(QSize(FRAME_THUMBNAIL_SIZE, FRAME_THUMBNAIL_SIZE))
+        self.setGridSize(QSize(FRAME_THUMBNAIL_SIZE + 28, FRAME_THUMBNAIL_SIZE + 36))
+        self.setTextElideMode(Qt.ElideMiddle)
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setDragEnabled(False)
+        self.setAcceptDrops(True)
+        self.setDragDropMode(QAbstractItemView.DropOnly)
+        self._insertion_drop_row = -1
+        self._mouse_press_pos = None
+        self._pending_single_select_item = None
+        self._reorder_drag_active = False
+        self._autoscroll_timer = QTimer(self)
+        self._autoscroll_timer.setInterval(30)
+        self._autoscroll_timer.timeout.connect(self._autoscroll_step)
+
+    def insert_row_at(self, viewport_position) -> int:
+        """Insertion index for a viewport position in a left-to-right wrapping grid."""
+        for row_index in range(self.count()):
+            item_visual_rect = self.visualItemRect(self.item(row_index))
+            if viewport_position.y() < item_visual_rect.top():
+                return row_index
+            if (viewport_position.y() <= item_visual_rect.bottom()
+                    and viewport_position.x() < item_visual_rect.center().x()):
+                return row_index
+        return self.count()
+
+    def _set_drop_row(self, row_index: int):
+        if row_index != self._insertion_drop_row:
+            self._insertion_drop_row = row_index
+            self.viewport().update()
+
+    #region REORDER
+    def mousePressEvent(self, mouse_event):
+        self._mouse_press_pos = None
+        self._pending_single_select_item = None
+        if mouse_event.button() == Qt.LeftButton:
+            pressed_item = self.itemAt(mouse_event.pos())
+            if pressed_item is not None:
+                self._mouse_press_pos = mouse_event.pos()
+                # Keep a multi-selection intact so it can be dragged as a group
+                if pressed_item.isSelected() and not (
+                        mouse_event.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier)):
+                    self._pending_single_select_item = pressed_item
+                    return
+        super().mousePressEvent(mouse_event)
+
+    def mouseMoveEvent(self, mouse_event):
+        if self._mouse_press_pos is not None and (mouse_event.buttons() & Qt.LeftButton):
+            if (not self._reorder_drag_active
+                    and (mouse_event.pos() - self._mouse_press_pos).manhattanLength()
+                    >= QApplication.startDragDistance()):
+                self._reorder_drag_active = True
+                self.viewport().setCursor(Qt.ClosedHandCursor)
+                self._autoscroll_timer.start()
+            if self._reorder_drag_active:
+                self._set_drop_row(self.insert_row_at(mouse_event.pos()))
+            return
+        super().mouseMoveEvent(mouse_event)
+
+    def mouseReleaseEvent(self, mouse_event):
+        if self._reorder_drag_active:
+            insertion_target_row = self.insert_row_at(mouse_event.pos())
+            dragged_row_numbers = sorted(self.row(list_item) for list_item in self.selectedItems())
+            self._end_reorder_drag()
+            if dragged_row_numbers:
+                QTimer.singleShot(
+                    0, lambda: self.reorder_requested.emit(dragged_row_numbers, insertion_target_row))
+            return
+        if self._pending_single_select_item is not None:
+            self.clearSelection()
+            self._pending_single_select_item.setSelected(True)
+            self.setCurrentItem(self._pending_single_select_item)
+        self._mouse_press_pos = None
+        self._pending_single_select_item = None
+        super().mouseReleaseEvent(mouse_event)
+
+    def keyPressEvent(self, key_event):
+        if self._reorder_drag_active and key_event.key() == Qt.Key_Escape:
+            self._end_reorder_drag()
+            return
+        super().keyPressEvent(key_event)
+
+    def _end_reorder_drag(self):
+        self._reorder_drag_active = False
+        self._mouse_press_pos = None
+        self._pending_single_select_item = None
+        self._autoscroll_timer.stop()
+        self.viewport().unsetCursor()
+        self._set_drop_row(-1)
+
+    def _autoscroll_step(self):
+        cursor_viewport_pos = self.viewport().mapFromGlobal(QCursor.pos())
+        vertical_scrollbar = self.verticalScrollBar()
+        if cursor_viewport_pos.y() < self.REORDER_AUTOSCROLL_MARGIN:
+            vertical_scrollbar.setValue(vertical_scrollbar.value() - 12)
+        elif cursor_viewport_pos.y() > self.viewport().height() - self.REORDER_AUTOSCROLL_MARGIN:
+            vertical_scrollbar.setValue(vertical_scrollbar.value() + 12)
+        self._set_drop_row(self.insert_row_at(cursor_viewport_pos))
+    #endregion
+
+    #region FILEDROP
+    def dragEnterEvent(self, drag_event):
+        if drag_event.mimeData().hasUrls():
+            drag_event.setDropAction(Qt.CopyAction)
+            drag_event.accept()
+        else:
+            drag_event.ignore()
+
+    def dragMoveEvent(self, drag_event):
+        self.dragEnterEvent(drag_event)
+
+    def dropEvent(self, drop_event):
+        if drop_event.mimeData().hasUrls():
+            drop_event.setDropAction(Qt.CopyAction)
+            drop_event.accept()
+            dropped_file_paths = [dropped_url.toLocalFile() for dropped_url in drop_event.mimeData().urls()]
+            QTimer.singleShot(0, lambda: self.external_files_dropped.emit(dropped_file_paths))
+        else:
+            drop_event.ignore()
+    #endregion
+
+    def paintEvent(self, paint_event):
+        super().paintEvent(paint_event)
+        if self._insertion_drop_row < 0 or self.count() == 0:
+            return
+        if self._insertion_drop_row < self.count():
+            item_visual_rect = self.visualItemRect(self.item(self._insertion_drop_row))
+            indicator_x = item_visual_rect.left() - 3
+        else:
+            item_visual_rect = self.visualItemRect(self.item(self.count() - 1))
+            indicator_x = item_visual_rect.right() + 3
+        indicator_painter = QPainter(self.viewport())
+        indicator_painter.setPen(QPen(QColor("#5FA8D3"), 4))
+        indicator_painter.drawLine(
+            indicator_x, item_visual_rect.top() + 2, indicator_x, item_visual_rect.bottom() - 2)
+        indicator_painter.end()
+#endregion
+
+
+#region GUI
 class ImageSequenceToWebP(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Image Sequence -> Animated WebP")
         self.setAcceptDrops(True)
-        self.resize(720, 360)
+        self.resize(980, 780)
 
         self.setup_dark_theme()
 
         self.threadpool = QThreadPool()
 
-        # --- Layout ---
-        layout = QVBoxLayout(self)
+        # State ( base order , reverse is applied on top for preview + export )
+        self.image_paths: List[str] = []
+        self._thumbnail_icon_cache = {}
 
-        # Instructions label / drop target
-        self.label = QLabel(
+        root_layout = QVBoxLayout(self)
+
+        #region DROPHELP
+        self.instruction_label = QLabel(
             "Drag & drop images or a folder here.\n"
-            "You can also pick images via the 'Add Images' button.\n"
-            "All frames will be sorted naturally and used in order."
+            "Click-drag thumbnails to reorder (blue line = drop spot), or select and use the Move buttons / Ctrl+Arrows."
         )
-        self.label.setAlignment(Qt.AlignCenter)
-        self.label.setFrameStyle(QLabel.StyledPanel | QLabel.Raised)
-        self.label.setMinimumHeight(80)
-        layout.addWidget(self.label)
+        self.instruction_label.setAlignment(Qt.AlignCenter)
+        self.instruction_label.setFrameStyle(QLabel.StyledPanel | QLabel.Raised)
+        self.instruction_label.setMinimumHeight(60)
+        root_layout.addWidget(self.instruction_label)
 
-        # Selected images summary
-        self.summary_label = QLabel("No images selected.")
-        layout.addWidget(self.summary_label)
+        self.selection_summary_label = QLabel("No images selected.")
+        root_layout.addWidget(self.selection_summary_label)
+        #endregion
 
-        # Controls row
-        controls = QHBoxLayout()
+        #region FILEBTNS
+        file_buttons_row = QHBoxLayout()
 
-        self.btn_add = QPushButton("Add Images...")
-        self.btn_add.setObjectName("addButton")
-        self.btn_add.clicked.connect(self.add_images)
-        controls.addWidget(self.btn_add)
+        self.add_images_button = QPushButton("Add Images...")
+        self.add_images_button.setObjectName("addButton")
+        self.add_images_button.clicked.connect(self.add_images_dialog)
+        file_buttons_row.addWidget(self.add_images_button)
 
-        self.btn_add_folder = QPushButton("Add Folder...")
-        self.btn_add_folder.setObjectName("addFolderButton")
-        self.btn_add_folder.clicked.connect(self.add_folder)
-        controls.addWidget(self.btn_add_folder)
+        self.add_folder_button = QPushButton("Add Folder...")
+        self.add_folder_button.setObjectName("addFolderButton")
+        self.add_folder_button.clicked.connect(self.add_folder_dialog)
+        file_buttons_row.addWidget(self.add_folder_button)
 
-        controls.addSpacing(12)
+        self.sort_button = QPushButton("Sort by Name")
+        self.sort_button.clicked.connect(self.sort_frames_by_name)
+        file_buttons_row.addWidget(self.sort_button)
 
-        # Delay per frame
-        controls.addWidget(QLabel("Delay (ms) per frame:"))
-        self.spin_delay = QSpinBox()
-        self.spin_delay.setRange(1, 60000)
-        self.spin_delay.setValue(100)
-        controls.addWidget(self.spin_delay)
+        self.remove_button = QPushButton("Remove Selected")
+        self.remove_button.clicked.connect(self.remove_selected_frames)
+        file_buttons_row.addWidget(self.remove_button)
 
-        controls.addSpacing(12)
+        self.clear_button = QPushButton("Clear")
+        self.clear_button.clicked.connect(self.clear_all_frames)
+        file_buttons_row.addWidget(self.clear_button)
 
-        # Quality and lossless
-        controls.addWidget(QLabel("Quality:"))
-        self.spin_quality = QSpinBox()
-        self.spin_quality.setRange(1, 100)
-        self.spin_quality.setValue(100)
-        controls.addWidget(self.spin_quality)
+        file_buttons_row.addSpacing(12)
 
-        self.chk_lossless = QCheckBox("Lossless")
-        self.chk_lossless.setChecked(True)
-        controls.addWidget(self.chk_lossless)
+        self.reverse_checkbox = QCheckBox("Reverse")
+        self.reverse_checkbox.toggled.connect(self._on_reverse_toggled)
+        file_buttons_row.addWidget(self.reverse_checkbox)
 
-        layout.addLayout(controls)
+        file_buttons_row.addStretch(1)
+        root_layout.addLayout(file_buttons_row)
+        #endregion
 
-        # Output row
-        out_row = QHBoxLayout()
-        self.out_path_edit = QLineEdit()
-        self.out_path_edit.setPlaceholderText("Output .webp path (leave empty to choose on export)...")
-        out_browse = QPushButton("Browse...")
-        out_browse.setObjectName("outBrowseButton")
-        out_browse.clicked.connect(self.browse_out)
-        out_row.addWidget(self.out_path_edit)
-        out_row.addWidget(out_browse)
-        layout.addLayout(out_row)
+        #region ORDER
+        order_buttons_row = QHBoxLayout()
+        order_buttons_row.addWidget(QLabel("Move selected:"))
+        for button_text, button_tooltip, shortcut_keys, move_slot in (
+            ("|< Start", "Move selected frames to the start (Ctrl+Home)", "Ctrl+Home",
+             lambda: self.move_selected_frames_to(0)),
+            ("< Back", "Move selected frames one step earlier (Ctrl+Left)", "Ctrl+Left",
+             lambda: self.move_selected_frames(-1)),
+            ("Forward >", "Move selected frames one step later (Ctrl+Right)", "Ctrl+Right",
+             lambda: self.move_selected_frames(1)),
+            ("End >|", "Move selected frames to the end (Ctrl+End)", "Ctrl+End",
+             lambda: self.move_selected_frames_to(None)),
+        ):
+            move_button = QPushButton(button_text)
+            move_button.setObjectName("moveButton")
+            move_button.setToolTip(button_tooltip)
+            move_button.clicked.connect(move_slot)
+            order_buttons_row.addWidget(move_button)
+            QShortcut(QKeySequence(shortcut_keys), self, activated=move_slot)
+        order_buttons_row.addStretch(1)
+        root_layout.addLayout(order_buttons_row)
+        #endregion
 
-        # Export + progress
-        bottom = QHBoxLayout()
-        self.btn_export = QPushButton("Build Animated WebP")
-        self.btn_export.setObjectName("exportButton")
-        self.btn_export.clicked.connect(self.export_webp)
+        #region PREVIEW
+        preview_row = QHBoxLayout()
+
+        self.frame_preview_list = FrameListWidget()
+        self.frame_preview_list.setMinimumHeight(260)
+        self.frame_preview_list.external_files_dropped.connect(self._on_dropped_files)
+        self.frame_preview_list.reorder_requested.connect(self._on_reorder_requested)
+        preview_row.addWidget(self.frame_preview_list, 1)
+
+        animated_preview_column = QVBoxLayout()
+        self.animated_preview_label = QLabel("Animated preview")
+        self.animated_preview_label.setObjectName("animLabel")
+        self.animated_preview_label.setAlignment(Qt.AlignCenter)
+        self.animated_preview_label.setFixedSize(ANIMATED_PREVIEW_SIZE + 20, ANIMATED_PREVIEW_SIZE + 20)
+        animated_preview_column.addWidget(self.animated_preview_label)
+        self.animated_preview_info = QLabel("")
+        self.animated_preview_info.setObjectName("animInfo")
+        self.animated_preview_info.setAlignment(Qt.AlignCenter)
+        animated_preview_column.addWidget(self.animated_preview_info)
+        self.anim_play_button = QPushButton("Pause")
+        self.anim_play_button.clicked.connect(self._toggle_animated_preview)
+        animated_preview_column.addWidget(self.anim_play_button)
+        animated_preview_column.addStretch(1)
+        preview_row.addLayout(animated_preview_column)
+
+        root_layout.addLayout(preview_row, 1)
+
+        self._animated_preview_cache = {}
+        self._animated_preview_index = 0
+        self._animated_preview_playing = True
+        self.animated_preview_timer = QTimer(self)
+        self.animated_preview_timer.timeout.connect(self._animated_preview_tick)
+        #endregion
+
+        #region ENCODE
+        encoding_controls_row = QHBoxLayout()
+
+        encoding_controls_row.addWidget(QLabel("Delay (ms) per frame:"))
+        self.delay_spinbox = QSpinBox()
+        self.delay_spinbox.setRange(1, 60000)
+        self.delay_spinbox.setValue(100)
+        self.delay_spinbox.valueChanged.connect(self._update_animated_preview_timer)
+        encoding_controls_row.addWidget(self.delay_spinbox)
+
+        encoding_controls_row.addSpacing(12)
+
+        encoding_controls_row.addWidget(QLabel("Quality:"))
+        self.quality_spinbox = QSpinBox()
+        self.quality_spinbox.setRange(1, 100)
+        self.quality_spinbox.setValue(100)
+        encoding_controls_row.addWidget(self.quality_spinbox)
+
+        self.lossless_checkbox = QCheckBox("Lossless")
+        self.lossless_checkbox.setChecked(True)
+        encoding_controls_row.addWidget(self.lossless_checkbox)
+
+        encoding_controls_row.addStretch(1)
+        root_layout.addLayout(encoding_controls_row)
+        #endregion
+
+        #region SIZING
+        size_limits_row = QHBoxLayout()
+
+        self.max_width_checkbox = QCheckBox("Max width:")
+        self.max_width_spinbox = QSpinBox()
+        self.max_width_spinbox.setRange(1, 16384)
+        self.max_width_spinbox.setValue(1024)
+        self.max_width_spinbox.setSuffix(" px")
+        self.max_width_spinbox.setEnabled(False)
+        self.max_width_checkbox.toggled.connect(self.max_width_spinbox.setEnabled)
+        size_limits_row.addWidget(self.max_width_checkbox)
+        size_limits_row.addWidget(self.max_width_spinbox)
+
+        size_limits_row.addSpacing(12)
+
+        self.max_height_checkbox = QCheckBox("Max height:")
+        self.max_height_spinbox = QSpinBox()
+        self.max_height_spinbox.setRange(1, 16384)
+        self.max_height_spinbox.setValue(1024)
+        self.max_height_spinbox.setSuffix(" px")
+        self.max_height_spinbox.setEnabled(False)
+        self.max_height_checkbox.toggled.connect(self.max_height_spinbox.setEnabled)
+        size_limits_row.addWidget(self.max_height_checkbox)
+        size_limits_row.addWidget(self.max_height_spinbox)
+
+        size_limits_row.addStretch(1)
+        root_layout.addLayout(size_limits_row)
+        #endregion
+
+        #region OUTPUT
+        output_row = QHBoxLayout()
+        self.output_path_edit = QLineEdit()
+        self.output_path_edit.setPlaceholderText("Output .webp path (leave empty to choose on export)...")
+        self.browse_output_button = QPushButton("Browse...")
+        self.browse_output_button.setObjectName("outBrowseButton")
+        self.browse_output_button.clicked.connect(self.browse_output_path)
+        output_row.addWidget(self.output_path_edit)
+        output_row.addWidget(self.browse_output_button)
+        root_layout.addLayout(output_row)
+        #endregion
+
+        #region EXPORT
+        export_row = QHBoxLayout()
+        self.export_button = QPushButton("Build Animated WebP")
+        self.export_button.setObjectName("exportButton")
+        self.export_button.clicked.connect(self.export_animated_webp)
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        bottom.addWidget(self.btn_export)
-        bottom.addWidget(self.progress_bar)
-        layout.addLayout(bottom)
+        export_row.addWidget(self.export_button)
+        export_row.addWidget(self.progress_bar)
+        root_layout.addLayout(export_row)
 
-        # Inline status label for subtle feedback
         self.status_label = QLabel("")
         self.status_label.setObjectName("statusLabel")
-        layout.addWidget(self.status_label)
+        root_layout.addWidget(self.status_label)
 
-        # State
-        self.image_paths: List[str] = []
+        self._update_animated_preview_timer()
+        #endregion
+#endregion
 
+    #region THEME
     def setup_dark_theme(self):
         """Apply a consistent dark mode palette and muted, varied button colors."""
         dark_styles = """
@@ -239,6 +577,16 @@ class ImageSequenceToWebP(QWidget):
             QLabel#statusLabel {
                 color: #A0A0A0;
                 padding: 6px 4px;
+            }
+            QLabel#animLabel {
+                background-color: #181818;
+                color: #555555;
+                padding: 4px;
+            }
+            QLabel#animInfo {
+                color: #A0A0A0;
+                font-size: 9pt;
+                padding: 4px;
             }
             QLabel {
                 background-color: #1E1E1E;
@@ -254,6 +602,22 @@ class ImageSequenceToWebP(QWidget):
                 padding: 6px 8px;
                 selection-background-color: #2E3A4A;
                 selection-color: #FFFFFF;
+            }
+            QListWidget {
+                background-color: #181818;
+                border: 1px solid #2A2A2A;
+                border-radius: 6px;
+                padding: 6px;
+                font-size: 9pt;
+            }
+            QListWidget::item {
+                color: #C8C8C8;
+                border-radius: 4px;
+                padding: 2px;
+            }
+            QListWidget::item:selected {
+                background-color: #2E3A4A;
+                color: #FFFFFF;
             }
             QCheckBox {
                 spacing: 8px;
@@ -277,6 +641,9 @@ class ImageSequenceToWebP(QWidget):
                 border: 1px solid #2C2C2C;
                 border-radius: 6px;
                 padding: 4px 6px;
+            }
+            QSpinBox:disabled {
+                color: #555555;
             }
             QSpinBox::up-button, QSpinBox::down-button {
                 background-color: #222;
@@ -336,154 +703,314 @@ class ImageSequenceToWebP(QWidget):
             }
             QPushButton#exportButton:hover { background-color: #453535; }
             QPushButton#exportButton:pressed { background-color: #372A2A; }
+
+            QPushButton#moveButton {
+                background-color: #2F3A3A; /* muted slate teal */
+                border-color: #3F4C4C;
+            }
+            QPushButton#moveButton:hover { background-color: #354242; }
+            QPushButton#moveButton:pressed { background-color: #2A3434; }
         """
         self.setStyleSheet(dark_styles)
 
-    def show_status(self, message: str, level: str = "info"):
+    def show_status(self, status_message: str, level: str = "info"):
         """Inline status updates with subtle color cues; also prints to console."""
-        colors = {
+        status_colors = {
             "info": "#A0A0A0",
             "warn": "#C9A227",
             "error": "#D96B6B",
             "ok": "#7CB342",
         }
-        color = colors.get(level, colors["info"])
-        self.status_label.setText(message)
-        self.status_label.setStyleSheet(f"color: {color};")
-        print(message)
+        message_color = status_colors.get(level, status_colors["info"])
+        self.status_label.setText(status_message)
+        self.status_label.setStyleSheet(f"color: {message_color};")
+        print(status_message)
+    #endregion
 
-    # ====================  Drag & Drop =============================
-    def dragEnterEvent(self, event: QDragEnterEvent):
-        if event.mimeData().hasUrls():
-            event.acceptProposedAction()
+    #region DROPS
+    def dragEnterEvent(self, drag_event: QDragEnterEvent):
+        if drag_event.mimeData().hasUrls():
+            drag_event.acceptProposedAction()
         else:
-            event.ignore()
+            drag_event.ignore()
 
-    def dropEvent(self, event: QDropEvent):
-        urls = event.mimeData().urls()
-        added = 0
-        for url in urls:
-            p = url.toLocalFile()
-            if os.path.isdir(p):
-                imgs = list_images_in_folder(p)
-                self.image_paths.extend(imgs)
-                added += len(imgs)
-            elif os.path.isfile(p) and os.path.splitext(p)[1].lower() in VALID_IMG_EXT:
-                self.image_paths.append(p)
-                added += 1
+    def dropEvent(self, drop_event: QDropEvent):
+        self._on_dropped_files([dropped_url.toLocalFile() for dropped_url in drop_event.mimeData().urls()])
+
+    def _on_dropped_files(self, dropped_local_paths: List[str]):
+        collected_image_paths = []
+        for dropped_local_path in dropped_local_paths:
+            if os.path.isdir(dropped_local_path):
+                collected_image_paths.extend(list_images_in_folder(dropped_local_path))
+            elif (os.path.isfile(dropped_local_path)
+                  and os.path.splitext(dropped_local_path)[1].lower() in VALID_IMAGE_EXTENSIONS):
+                collected_image_paths.append(dropped_local_path)
             else:
-                print(f"Skipping unsupported item: {p}")
-        self._dedupe_and_sort()
-        print(f"Added {added} items via drag & drop.")
-        self._update_summary()
+                print(f"Skipping unsupported item: {dropped_local_path}")
+        added_image_count = self._add_frame_paths(collected_image_paths)
+        print(f"Added {added_image_count} items via drag & drop.")
+    #endregion
 
-    # ====================  Buttons / Actions =============================
-    def add_images(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Select images", "", 
+    #region ACTIONS
+    def add_images_dialog(self):
+        picked_image_paths, _ = QFileDialog.getOpenFileNames(
+            self, "Select images", "",
             "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff);;All files (*.*)")
-        if not files:
+        if not picked_image_paths:
             return
-        self.image_paths.extend(files)
-        self._dedupe_and_sort()
-        print(f"Added {len(files)} images.")
-        self._update_summary()
+        added_image_count = self._add_frame_paths(picked_image_paths)
+        print(f"Added {added_image_count} images.")
 
-    def add_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select folder with images")
-        if not folder:
+    def add_folder_dialog(self):
+        chosen_folder_path = QFileDialog.getExistingDirectory(self, "Select folder with images")
+        if not chosen_folder_path:
             return
-        imgs = list_images_in_folder(folder)
-        self.image_paths.extend(imgs)
-        self._dedupe_and_sort()
-        print(f"Added {len(imgs)} images from folder.")
-        self._update_summary()
+        added_image_count = self._add_frame_paths(list_images_in_folder(chosen_folder_path))
+        print(f"Added {added_image_count} images from folder.")
 
-    def browse_out(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Save as", "", "WebP (*.webp)")
-        if not path:
+    def sort_frames_by_name(self):
+        self.image_paths.sort(key=lambda image_path: natural_sort_key(os.path.basename(image_path)))
+        self._refresh_frame_preview()
+
+    def remove_selected_frames(self):
+        selected_frame_paths = {item.data(Qt.UserRole) for item in self.frame_preview_list.selectedItems()}
+        if not selected_frame_paths:
             return
-        if not path.lower().endswith('.webp'):
-            path += '.webp'
-        self.out_path_edit.setText(path)
+        self.image_paths = [image_path for image_path in self.image_paths if image_path not in selected_frame_paths]
+        self._refresh_frame_preview()
 
-    def export_webp(self):
+    def clear_all_frames(self):
+        self.image_paths = []
+        self._refresh_frame_preview()
+
+    def browse_output_path(self):
+        chosen_save_path, _ = QFileDialog.getSaveFileName(self, "Save as", "", "WebP (*.webp)")
+        if not chosen_save_path:
+            return
+        if not chosen_save_path.lower().endswith('.webp'):
+            chosen_save_path += '.webp'
+        self.output_path_edit.setText(chosen_save_path)
+
+    def export_animated_webp(self):
         if not self.image_paths:
             self.show_status("No images selected. Add files or drop a folder.", level="warn")
             return
 
-        out_path = self.out_path_edit.text().strip()
-        if not out_path:
-            path, _ = QFileDialog.getSaveFileName(self, "Save Animated WebP", "", "WebP (*.webp)")
-            if not path:
+        output_webp_path = self.output_path_edit.text().strip()
+        if not output_webp_path:
+            chosen_save_path, _ = QFileDialog.getSaveFileName(
+                self, "Save Animated WebP", "", "WebP (*.webp)")
+            if not chosen_save_path:
                 return
-            if not path.lower().endswith('.webp'):
-                path += '.webp'
-            out_path = path
-            self.out_path_edit.setText(out_path)
+            if not chosen_save_path.lower().endswith('.webp'):
+                chosen_save_path += '.webp'
+            output_webp_path = chosen_save_path
+            self.output_path_edit.setText(output_webp_path)
 
-        delay_ms = int(self.spin_delay.value())
-        quality = int(self.spin_quality.value())
-        lossless = bool(self.chk_lossless.isChecked())
+        frame_delay_ms = int(self.delay_spinbox.value())
+        webp_quality = int(self.quality_spinbox.value())
+        webp_lossless = bool(self.lossless_checkbox.isChecked())
+        max_frame_width = int(self.max_width_spinbox.value()) if self.max_width_checkbox.isChecked() else None
+        max_frame_height = int(self.max_height_spinbox.value()) if self.max_height_checkbox.isChecked() else None
+        ordered_frame_paths = self._ordered_frame_paths()
 
-        worker = BuildWebPWorker(self.image_paths, out_path, delay_ms, quality, lossless)
-        worker.signals.progress.connect(self.on_worker_progress)
-        worker.signals.error.connect(self.on_worker_error)
-        worker.signals.finished.connect(self.on_worker_finished)
+        webp_build_worker = BuildWebPWorker(
+            ordered_frame_paths, output_webp_path, frame_delay_ms,
+            webp_quality, webp_lossless, max_frame_width, max_frame_height)
+        webp_build_worker.signals.progress.connect(self.on_worker_progress)
+        webp_build_worker.signals.error.connect(self.on_worker_error)
+        webp_build_worker.signals.finished.connect(self.on_worker_finished)
 
         # Prepare progress bar
-        self.progress_bar.setRange(0, len(self.image_paths))
+        self.progress_bar.setRange(0, len(ordered_frame_paths))
         self.progress_bar.setValue(0)
 
         self.show_status(
-            f"Starting build: {len(self.image_paths)} frames -> {out_path}"
-            f" | delay={delay_ms}ms quality={quality} lossless={lossless}",
+            f"Starting build: {len(ordered_frame_paths)} frames -> {output_webp_path}"
+            f" | delay={frame_delay_ms}ms quality={webp_quality} lossless={webp_lossless}"
+            f" reverse={self.reverse_checkbox.isChecked()}"
+            f" max_w={max_frame_width} max_h={max_frame_height}",
             level="info",
         )
-        self.threadpool.start(worker)
+        self.threadpool.start(webp_build_worker)
+    #endregion
 
-    # ====================  Worker slots =============================
-    def on_worker_progress(self, current: int, total: int, message: str):
-        self.progress_bar.setMaximum(total)
-        self.progress_bar.setValue(current)
-        if message:
-            self.show_status(message, level="info")
+    #region SLOTS
+    def on_worker_progress(self, current_frame: int, total_frames: int, status_message: str):
+        self.progress_bar.setMaximum(total_frames)
+        self.progress_bar.setValue(current_frame)
+        if status_message:
+            self.show_status(status_message, level="info")
 
-    def on_worker_error(self, error_msg: str):
-        self.show_status(f"ERROR: {error_msg}", level="error")
+    def on_worker_error(self, error_message: str):
+        self.show_status(f"ERROR: {error_message}", level="error")
 
-    def on_worker_finished(self, out_path: str):
+    def on_worker_finished(self, output_webp_path: str):
         self.progress_bar.setValue(self.progress_bar.maximum())
-        self.show_status(f"Done. Created animated WebP: {out_path}", level="ok")
+        self.show_status(f"Done. Created animated WebP: {output_webp_path}", level="ok")
+    #endregion
 
-    # ====================  Helpers =============================
-    def _dedupe_and_sort(self):
-        # Remove duplicates, keep insertion order then sort naturally by basename
-        unique = []
-        seen = set()
-        for p in self.image_paths:
-            if p not in seen:
-                seen.add(p)
-                unique.append(p)
-        unique.sort(key=lambda p: natural_key(os.path.basename(p)))
-        self.image_paths = unique
+    #region ORDER
+    def _ordered_frame_paths(self) -> List[str]:
+        """Final frame order as shown in the preview (base order, optionally reversed)."""
+        return (list(reversed(self.image_paths)) if self.reverse_checkbox.isChecked()
+                else list(self.image_paths))
 
-    def _update_summary(self):
-        n = len(self.image_paths)
-        if n == 0:
-            self.summary_label.setText("No images selected.")
+    def _on_reverse_toggled(self, _checkbox_checked: bool):
+        self._refresh_frame_preview()
+
+    def _set_displayed_frame_order(self, displayed_frame_paths: List[str]):
+        self.image_paths = (list(reversed(displayed_frame_paths)) if self.reverse_checkbox.isChecked()
+                            else displayed_frame_paths)
+        self._refresh_frame_preview()
+
+    def _selected_frame_rows(self) -> List[int]:
+        return sorted(self.frame_preview_list.row(list_item)
+                      for list_item in self.frame_preview_list.selectedItems())
+
+    def _on_reorder_requested(self, dragged_row_numbers: List[int], insertion_target_row: int):
+        displayed_frame_paths = self._ordered_frame_paths()
+        moving_frame_paths = [displayed_frame_paths[row] for row in dragged_row_numbers]
+        dragged_row_set = set(dragged_row_numbers)
+        remaining_frame_paths = [
+            frame_path for row_index, frame_path in enumerate(displayed_frame_paths)
+            if row_index not in dragged_row_set]
+        adjusted_insert_row = insertion_target_row - sum(
+            1 for row in dragged_row_numbers if row < insertion_target_row)
+        self._set_displayed_frame_order(
+            remaining_frame_paths[:adjusted_insert_row]
+            + moving_frame_paths
+            + remaining_frame_paths[adjusted_insert_row:])
+
+    def move_selected_frames(self, row_delta: int):
+        """Shift each selected frame one step earlier (-1) or later (+1)."""
+        selected_rows = self._selected_frame_rows()
+        displayed_frame_paths = self._ordered_frame_paths()
+        if not selected_rows:
             return
-        preview = ", ".join(os.path.basename(p) for p in self.image_paths[:3])
-        if n > 3:
-            preview += f" ... (+{n-3} more)"
-        self.summary_label.setText(f"Selected {n} images. Order: {preview}")
+        if row_delta < 0 and selected_rows[0] == 0:
+            return
+        if row_delta > 0 and selected_rows[-1] == len(displayed_frame_paths) - 1:
+            return
+        for selected_row in (selected_rows if row_delta < 0 else reversed(selected_rows)):
+            displayed_frame_paths[selected_row], displayed_frame_paths[selected_row + row_delta] = (
+                displayed_frame_paths[selected_row + row_delta], displayed_frame_paths[selected_row])
+        self._set_displayed_frame_order(displayed_frame_paths)
+
+    def move_selected_frames_to(self, insertion_target_row: Optional[int]):
+        """Move selected frames to the start (0) or end (None)."""
+        selected_rows = self._selected_frame_rows()
+        if selected_rows:
+            self._on_reorder_requested(
+                selected_rows,
+                self.frame_preview_list.count() if insertion_target_row is None else insertion_target_row)
+    #endregion
+
+    #region ANIM
+    def _animated_preview_pixmap(self, frame_path: str) -> QPixmap:
+        cached_pixmap = self._animated_preview_cache.get(frame_path)
+        if cached_pixmap is None:
+            cached_pixmap = load_frame_thumbnail(frame_path, ANIMATED_PREVIEW_SIZE)
+            self._animated_preview_cache[frame_path] = cached_pixmap
+        return cached_pixmap
+
+    def _update_animated_preview_timer(self, *_unused_args):
+        self.animated_preview_timer.setInterval(int(self.delay_spinbox.value()))
+        if self._animated_preview_playing and self.image_paths:
+            self.animated_preview_timer.start()
+        else:
+            self.animated_preview_timer.stop()
+        self._show_animated_preview_frame()
+
+    def _toggle_animated_preview(self):
+        self._animated_preview_playing = not self._animated_preview_playing
+        self.anim_play_button.setText("Pause" if self._animated_preview_playing else "Play")
+        self._update_animated_preview_timer()
+
+    def _animated_preview_tick(self):
+        if self.image_paths:
+            self._animated_preview_index = (self._animated_preview_index + 1) % len(self.image_paths)
+        self._show_animated_preview_frame()
+
+    def _show_animated_preview_frame(self):
+        ordered_frame_paths = self._ordered_frame_paths()
+        if not ordered_frame_paths:
+            self._animated_preview_index = 0
+            self.animated_preview_label.setPixmap(QPixmap())
+            self.animated_preview_label.setText("Animated preview")
+            self.animated_preview_info.setText("")
+            return
+        self._animated_preview_index %= len(ordered_frame_paths)
+        current_frame_path = ordered_frame_paths[self._animated_preview_index]
+        self.animated_preview_label.setPixmap(self._animated_preview_pixmap(current_frame_path))
+        frame_delay_ms = int(self.delay_spinbox.value())
+        self.animated_preview_info.setText(
+            f"Frame {self._animated_preview_index + 1}/{len(ordered_frame_paths)}\n"
+            f"{frame_delay_ms} ms ({1000.0 / frame_delay_ms:.1f} fps)"
+            f" | loop {len(ordered_frame_paths) * frame_delay_ms / 1000.0:.2f}s"
+        )
+    #endregion
+
+    #region HELPERS
+    def _add_frame_paths(self, new_image_paths: List[str]) -> int:
+        """Append new (deduped, naturally sorted) paths after the existing order."""
+        existing_path_set = set(self.image_paths)
+        new_unique_paths = []
+        for candidate_path in new_image_paths:
+            if candidate_path not in existing_path_set:
+                existing_path_set.add(candidate_path)
+                new_unique_paths.append(candidate_path)
+        new_unique_paths.sort(key=lambda image_path: natural_sort_key(os.path.basename(image_path)))
+        self.image_paths.extend(new_unique_paths)
+        self._refresh_frame_preview()
+        return len(new_unique_paths)
+
+    def _frame_thumbnail_icon(self, image_path: str) -> QIcon:
+        cached_icon = self._thumbnail_icon_cache.get(image_path)
+        if cached_icon is None:
+            cached_icon = QIcon(load_frame_thumbnail(image_path))
+            self._thumbnail_icon_cache[image_path] = cached_icon
+        return cached_icon
+
+    def _refresh_frame_preview(self):
+        previously_selected_paths = {
+            list_item.data(Qt.UserRole) for list_item in self.frame_preview_list.selectedItems()}
+        self.frame_preview_list.clear()
+        for frame_number, frame_path in enumerate(self._ordered_frame_paths(), start=1):
+            preview_item = QListWidgetItem(
+                self._frame_thumbnail_icon(frame_path), f"{frame_number}. {os.path.basename(frame_path)}")
+            preview_item.setData(Qt.UserRole, frame_path)
+            preview_item.setToolTip(f"Frame {frame_number}\n{frame_path}")
+            self.frame_preview_list.addItem(preview_item)
+            if frame_path in previously_selected_paths:
+                preview_item.setSelected(True)
+        currently_selected_items = self.frame_preview_list.selectedItems()
+        if currently_selected_items:
+            self.frame_preview_list.scrollToItem(currently_selected_items[0])
+        self._update_selection_summary()
+        self._update_animated_preview_timer()
+
+    def _update_selection_summary(self):
+        ordered_frame_paths = self._ordered_frame_paths()
+        frame_count = len(ordered_frame_paths)
+        if frame_count == 0:
+            self.selection_summary_label.setText("No images selected.")
+            return
+        order_preview_text = ", ".join(os.path.basename(frame_path) for frame_path in ordered_frame_paths[:3])
+        if frame_count > 3:
+            order_preview_text += f" ... (+{frame_count - 3} more)"
+        self.selection_summary_label.setText(f"Selected {frame_count} images. Order: {order_preview_text}")
+    #endregion
 
 
+#region MAIN
 def main():
     app = QApplication(sys.argv)
-    window = ImageSequenceToWebP()
-    window.show()
+    converter_window = ImageSequenceToWebP()
+    converter_window.show()
     sys.exit(app.exec_())
 
 
 if __name__ == "__main__":
     main()
+#endregion

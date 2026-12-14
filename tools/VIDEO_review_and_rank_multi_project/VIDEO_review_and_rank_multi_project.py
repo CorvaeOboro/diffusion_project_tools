@@ -53,7 +53,10 @@ def resolve_ffmpeg_path(project_dir: str) -> str:
             os.path.join(project_dir, "ffmpeg", "bin", "ffmpeg.exe"),
         ])
 
+    # System locations - C:/tools/ffmpeg.exe is the user's standard install spot
     candidates.extend([
+        r"C:\tools\ffmpeg.exe",
+        r"C:/tools/ffmpeg.exe",
         r"C:\\ffmpeg\\bin\\ffmpeg.exe",
         r"C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe",
         r"C:\\Program Files (x86)\\ffmpeg\\bin\\ffmpeg.exe",
@@ -113,11 +116,16 @@ class VideoLoader(QRunnable):
     def create_temp_proxy(self, video_path):
         import subprocess
         base = os.path.splitext(os.path.basename(video_path))[0]
+        # MPEG-1 video + MP2 audio in an .mpg container. This is the MOST
+        # compatible format for PyQt5's QMediaPlayer on Windows: DirectShow
+        # decodes MPEG-1/MP2 natively with no third-party codecs required.
+        # H.264/AAC .mp4 proxies fail with DirectShow error 0x80040266
+        # ("no suitable decompressor") on machines lacking an H.264 DShow filter.
         temp_path = os.path.join(self.temp_dir, base + "_proxy.mpg")
         if os.path.exists(temp_path) and os.path.getsize(temp_path) > 0:
             print(f"[DEBUG] Proxy exists, skipping: {temp_path}")
             return temp_path
-        # Convert to MPEG-1 + MP2 using ffmpeg for maximum compatibility
+        # Convert to a small, fast-playback MPEG-1 proxy using ffmpeg
         if os.path.basename(self.ffmpeg_path).lower() == "ffmpeg" and os.path.sep not in self.ffmpeg_path:
             print("[DEBUG] ffmpeg will be resolved via PATH: 'ffmpeg'")
         else:
@@ -128,8 +136,8 @@ class VideoLoader(QRunnable):
 
         ffmpeg_cmd = [
             self.ffmpeg_path, "-y", "-i", video_path,
-            "-c:v", "mpeg1video", "-c:a", "mp2",
-            "-b:v", "2M", "-b:a", "192k",
+            "-c:v", "mpeg1video", "-q:v", "5",
+            "-c:a", "mp2", "-b:a", "192k",
             "-vf", "scale=960:720:force_original_aspect_ratio=decrease",
             temp_path
         ]
@@ -182,7 +190,7 @@ class VideoLoader(QRunnable):
 # ===========================================================================================
 class VideoWidget(QWidget):
     """
-    Widget that shows a thumbnail by default and plays a video from a temp proxy on hover (QMediaPlayer/QVideoWidget, MPEG-1/MP2).
+    Widget that shows a thumbnail by default and plays a video from a temp proxy on hover (QMediaPlayer/QVideoWidget, MPEG-1/MP2 mpg).
     """
     def __init__(self, orig_path, temp_path, thumb_path, parent=None):
         super().__init__(parent)
@@ -190,10 +198,13 @@ class VideoWidget(QWidget):
         self.temp_path = temp_path
         self.thumb_path = thumb_path
         self.layout = QVBoxLayout(self)
+        self.layout.setContentsMargins(0, 0, 0, 0)
+        self.layout.setSpacing(0)
         self.setLayout(self.layout)
 
         self.thumbnail_label = QLabel(self)
         self.thumbnail_label.setAlignment(Qt.AlignCenter)
+        self.thumbnail_label.setFixedSize(864, 648)
         if self.thumb_path and os.path.exists(self.thumb_path):
             pixmap = QPixmap(self.thumb_path)
             pixmap = pixmap.scaled(864, 648, Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -210,14 +221,15 @@ class VideoWidget(QWidget):
     def enterEvent(self, event):
         print(f"[DEBUG] enterEvent for {self.orig_path}")
         print(f"[DEBUG] Temp proxy: {self.temp_path}")
-        if not os.path.exists(self.temp_path):
+        if not self.temp_path or not os.path.exists(self.temp_path):
             print(f"[ERROR] Temp video file does not exist: {self.temp_path}")
         else:
             print(f"[DEBUG] Temp video file exists, size: {os.path.getsize(self.temp_path)} bytes")
-        if QT_MULTIMEDIA_AVAILABLE and os.path.exists(self.temp_path):
+        if QT_MULTIMEDIA_AVAILABLE and self.temp_path and os.path.exists(self.temp_path):
             if not self.video_widget:
                 print(f"[DEBUG] Creating QVideoWidget and QMediaPlayer for {self.temp_path}")
                 self.video_widget = QVideoWidget(self)
+                self.video_widget.setFixedSize(864, 648)
                 self.layout.addWidget(self.video_widget)
                 self.player = QMediaPlayer(self)
                 self.player.setVideoOutput(self.video_widget)
@@ -228,6 +240,7 @@ class VideoWidget(QWidget):
                 self.player.mediaStatusChanged.connect(self._on_media_status_changed)
             self.thumbnail_label.hide()
             self.video_widget.show()
+            self.video_widget.raise_()
             print(f"[DEBUG] Calling player.play() for {self.temp_path}")
             self.player.play()
 
@@ -358,8 +371,9 @@ class MainWindow(QMainWindow):
             self.ffmpeg_line_edit.setText(path)
 
     def load_videos(self, folder_path):
+        supported_exts = ('.mp4', '.webm')
         self.videos = [os.path.join(folder_path, file) for file in os.listdir(folder_path)
-                      if file.lower().endswith('.mp4')]
+                      if file.lower().endswith(supported_exts)]
         # Use a persistent temp/ folder in the project directory
         self.temp_dir = os.path.join(folder_path, 'temp')
         os.makedirs(self.temp_dir, exist_ok=True)

@@ -95,7 +95,7 @@ class TestMultiScaleTemplateMatcher:
             scales=[0.5],  # 4*0.5 = 2, below threshold
         )
         # Cache should be empty due to size filter
-        assert len(matcher._cache) == 0
+        assert len(matcher._scaled_template_cache) == 0
 
     def test_template_name_includes_scale(self, sample_gray_frame, sample_template):
         """Detection result template_name should include the scale."""

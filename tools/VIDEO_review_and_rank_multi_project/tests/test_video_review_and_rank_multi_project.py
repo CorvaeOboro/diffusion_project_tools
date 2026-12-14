@@ -29,8 +29,9 @@ class TestResolveFfmpegPath:
         assert isinstance(result, str)
 
     def test_fallback_to_ffmpeg(self):
-        """When no candidates exist, falls back to 'ffmpeg'."""
-        result = resolve_ffmpeg_path("/nonexistent/dir")
+        """When no candidates exist on disk, falls back to 'ffmpeg'."""
+        with patch("os.path.isfile", return_value=False):
+            result = resolve_ffmpeg_path("/nonexistent/dir")
         assert result == "ffmpeg"
 
     @patch.dict(os.environ, {"FFMPEG_PATH": "/fake/ffmpeg.exe"})
@@ -62,6 +63,8 @@ class TestResolveFfmpegPath:
 
     def test_deduplication(self):
         """Duplicate candidates are removed."""
-        # Just ensure it doesn't crash with empty project_dir
-        result = resolve_ffmpeg_path("")
+        # Just ensure it doesn't crash with empty project_dir; mock isfile so
+        # the test is independent of whether ffmpeg is installed on the host.
+        with patch("os.path.isfile", return_value=False):
+            result = resolve_ffmpeg_path("")
         assert result == "ffmpeg"
