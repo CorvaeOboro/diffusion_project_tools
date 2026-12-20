@@ -129,13 +129,13 @@ class TestGetVoskModel:
     def test_returns_none_when_path_missing(self, tmp_path):
         mod = _import_module()
         # Reset cached model
-        mod._vosk_model = None
-        result = mod.get_vosk_model(model_path=str(tmp_path / "nonexistent_model"))
+        mod._voice_organizer_vosk_model = None
+        result = mod.get_vosk_model(voice_organizer_model_path=str(tmp_path / "nonexistent_model"))
         assert result is None
 
     def test_caches_model_on_success(self, tmp_path):
         mod = _import_module()
-        mod._vosk_model = None
+        mod._voice_organizer_vosk_model = None
         # Create fake model directory
         model_dir = tmp_path / "fake_model"
         model_dir.mkdir()
@@ -144,7 +144,7 @@ class TestGetVoskModel:
         fake_model = MagicMock()
         mock_model_cls = MagicMock(return_value=fake_model)
         with patch.object(mod, 'Model', mock_model_cls):
-            result = mod.get_vosk_model(model_path=str(model_dir))
+            result = mod.get_vosk_model(voice_organizer_model_path=str(model_dir))
             assert result is fake_model
             # Second call should return cached value
             result2 = mod.get_vosk_model()
@@ -153,7 +153,7 @@ class TestGetVoskModel:
             mock_model_cls.assert_called_once()
 
         # Cleanup
-        mod._vosk_model = None
+        mod._voice_organizer_vosk_model = None
 
 
 # ==================== StdoutRedirector ====================

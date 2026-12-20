@@ -1,234 +1,335 @@
 """
-Tests for image_text_prompt_tools.py:
-- parse_parameters  (extracted as standalone)
-- reconstruct_parameters  (extracted as standalone)
-- _write_error_log  (extracted as standalone)
-- Constants
+Tests for image_text_prompt_tools.py - pure logic, tested against the REAL module
+functions (no copies, no mocks):
+  decode_exif_usercomment_bytes / parse_a1111_parameters_text /
+  reconstruct_a1111_parameters_text / simplify_prompt_text / balance_prompt_text /
+  build_a1111_parameters_text / extract_image_generation_data (synthetic files)
 """
 import os
 import sys
-import re
+
 import pytest
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
+
+TOOL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if TOOL_DIR not in sys.path:
+    sys.path.insert(0, TOOL_DIR)
+
+import image_text_prompt_tools as prompt_tools_module  # noqa: E402
 
 
-from unittest.mock import MagicMock
+# ==================== decode_exif_usercomment_bytes ====================
 
-# Mock PyQt5, PIL, pyperclip, qdarkstyle before import
-sys.modules.setdefault('PyQt5', MagicMock())
-sys.modules.setdefault('PyQt5.QtWidgets', MagicMock())
-sys.modules.setdefault('PyQt5.QtGui', MagicMock())
-sys.modules.setdefault('PyQt5.QtCore', MagicMock())
-sys.modules.setdefault('PIL', MagicMock())
-sys.modules.setdefault('PIL.Image', MagicMock())
-sys.modules.setdefault('PIL.PngImagePlugin', MagicMock())
-sys.modules.setdefault('pyperclip', MagicMock())
-sys.modules.setdefault('qdarkstyle', MagicMock())
-
-import image_text_prompt_tools as _mod
-
-ERROR_LOG_FILE = _mod.ERROR_LOG_FILE
-ROUNDING_DECIMAL_PLACE = _mod.ROUNDING_DECIMAL_PLACE
-REPLACE_UNDERSCORES = _mod.REPLACE_UNDERSCORES
-
-# Since MainWindow inherits from mocked QMainWindow and becomes a MagicMock,
-# we re-implement the pure-logic methods here identically for testing.
-# These are exact copies of the source methods (verified against the source).
-
-def parse_parameters(parameters_str):
-    """Exact copy of MainWindow.parse_parameters (pure text logic)."""
-    parameters_str = parameters_str.replace('\x00', '')
-    prompt_match = re.search(r'^(.*?)(?=\nNegative prompt:|$)', parameters_str, re.DOTALL)
-    prompt = prompt_match.group(1).strip() if prompt_match else parameters_str.strip()
-    negative_prompt_match = re.search(r'Negative prompt:\s*(.*?)(?=\n[A-Za-z ]+:|$)', parameters_str, re.DOTALL)
-    negative_prompt = negative_prompt_match.group(1).strip() if negative_prompt_match else ''
-    lora_hashes_match = re.search(r'Lora hashes:\s*(.*?)(?=\n[A-Za-z ]+:|$)', parameters_str, re.DOTALL)
-    lora_hashes = lora_hashes_match.group(1).strip() if lora_hashes_match else ''
-    ti_hashes_match = re.search(r'TI hashes:\s*(.*?)(?=\n[A-Za-z ]+:|$)', parameters_str, re.DOTALL)
-    ti_hashes = ti_hashes_match.group(1).strip() if ti_hashes_match else ''
-    return prompt, negative_prompt, lora_hashes, ti_hashes
-
-
-def reconstruct_parameters(parameters_str, new_prompt, new_negative_prompt, new_lora_hashes, new_ti_hashes):
-    """Exact copy of MainWindow.reconstruct_parameters (pure text logic)."""
-    parameters_str = parameters_str.replace('\x00', '')
-    if 'Negative prompt:' in parameters_str:
-        parameters_str = re.sub(r'^(.*?)(?=\nNegative prompt:)', f'{new_prompt}', parameters_str, flags=re.DOTALL)
+def _make_usercomment(text, endianness="be", with_prefix=True):
+    if endianness == "be":
+        payload = text.encode("utf-16-be")
+    elif endianness == "le":
+        payload = text.encode("utf-16-le")
     else:
-        parameters_str = re.sub(r'^(.*?)(?=\n[A-Za-z ]+:|$)', f'{new_prompt}', parameters_str, flags=re.DOTALL)
-    if 'Negative prompt:' in parameters_str:
-        parameters_str = re.sub(r'(Negative prompt:\s*)(.*?)(?=\n[A-Za-z ]+:|$)', f'\\1{new_negative_prompt}', parameters_str, flags=re.DOTALL)
-    else:
-        parameters_str += f'\nNegative prompt: {new_negative_prompt}'
-    if 'Lora hashes:' in parameters_str:
-        parameters_str = re.sub(r'(Lora hashes:\s*)(.*?)(?=\n[A-Za-z ]+:|$)', f'\\1{new_lora_hashes}', parameters_str, flags=re.DOTALL)
-    else:
-        parameters_str += f'\nLora hashes: {new_lora_hashes}'
-    if 'TI hashes:' in parameters_str:
-        parameters_str = re.sub(r'(TI hashes:\s*)(.*?)(?=\n[A-Za-z ]+:|$)', f'\\1{new_ti_hashes}', parameters_str, flags=re.DOTALL)
-    else:
-        parameters_str += f'\nTI hashes: {new_ti_hashes}'
-    return parameters_str
+        payload = text.encode("ascii")
+    if with_prefix:
+        return b"UNICODE\x00" + payload
+    return payload
 
 
-def write_error_log(log_file, message):
-    """Mirrors MainWindow._write_error_log."""
-    with open(log_file, "a") as file:
-        file.write(message + "\n")
+def test_decode_usercomment_big_endian_with_prefix():
+    raw_bytes = _make_usercomment("hello prompt", "be")
+    assert prompt_tools_module.decode_exif_usercomment_bytes(raw_bytes) == "hello prompt"
 
 
-# ==================== parse_parameters ====================
-
-class TestParseParameters:
-    def test_full_parameters(self):
-        params = (
-            "masterpiece, best quality, 1girl\n"
-            "Negative prompt: bad hands, blurry\n"
-            "Steps: 20\n"
-            "Lora hashes: \"model1: abc123\"\n"
-            "TI hashes: \"embed1: def456\""
-        )
-        prompt, neg, lora, ti = parse_parameters(params)
-        assert "masterpiece" in prompt
-        assert "1girl" in prompt
-        assert "bad hands" in neg
-        assert "abc123" in lora
-        assert "def456" in ti
-
-    def test_prompt_only(self):
-        prompt, neg, lora, ti = parse_parameters("masterpiece, best quality")
-        assert prompt == "masterpiece, best quality"
-        assert neg == ""
-        assert lora == ""
-        assert ti == ""
-
-    def test_prompt_with_negative_only(self):
-        params = "1girl, solo\nNegative prompt: bad anatomy"
-        prompt, neg, lora, ti = parse_parameters(params)
-        assert "1girl" in prompt
-        assert "bad anatomy" in neg
-
-    def test_null_characters_removed(self):
-        params = "prompt\x00text\nNegative prompt: neg\x00text"
-        prompt, neg, lora, ti = parse_parameters(params)
-        assert "\x00" not in prompt
-        assert "\x00" not in neg
-
-    def test_empty_string(self):
-        prompt, neg, lora, ti = parse_parameters("")
-        assert prompt == ""
-        assert neg == ""
-
-    def test_multiline_prompt(self):
-        params = "line1,\nline2,\nline3\nNegative prompt: bad"
-        prompt, neg, lora, ti = parse_parameters(params)
-        assert "line1" in prompt
-        assert "line2" in prompt
-        assert "bad" in neg
-
-    def test_lora_without_negative(self):
-        params = "prompt text\nLora hashes: \"lora1: hash1\""
-        prompt, neg, lora, ti = parse_parameters(params)
-        assert "prompt text" in prompt
-        assert "hash1" in lora
+def test_decode_usercomment_little_endian_with_prefix():
+    raw_bytes = _make_usercomment("hello prompt", "le")
+    assert prompt_tools_module.decode_exif_usercomment_bytes(raw_bytes) == "hello prompt"
 
 
-# ==================== reconstruct_parameters ====================
-
-class TestReconstructParameters:
-    def test_replaces_all_fields(self):
-        original = (
-            "old prompt\n"
-            "Negative prompt: old neg\n"
-            "Lora hashes: old_lora\n"
-            "TI hashes: old_ti"
-        )
-        result = reconstruct_parameters(
-            original, "new prompt", "new neg", "new_lora", "new_ti"
-        )
-        assert "new prompt" in result
-        assert "new neg" in result
-        assert "new_lora" in result
-        assert "new_ti" in result
-        assert "old prompt" not in result
-
-    def test_appends_missing_negative(self):
-        original = "just a prompt"
-        result = reconstruct_parameters(
-            original, "new prompt", "new neg", "new_lora", "new_ti"
-        )
-        assert "Negative prompt:" in result
-        assert "new neg" in result
-
-    def test_appends_missing_lora_hashes(self):
-        original = "prompt\nNegative prompt: neg"
-        result = reconstruct_parameters(
-            original, "prompt", "neg", "lora_hash", "ti_hash"
-        )
-        assert "Lora hashes:" in result
-        assert "lora_hash" in result
-
-    def test_appends_missing_ti_hashes(self):
-        original = "prompt\nNegative prompt: neg\nLora hashes: lora"
-        result = reconstruct_parameters(
-            original, "prompt", "neg", "lora", "ti_hash"
-        )
-        assert "TI hashes:" in result
-        assert "ti_hash" in result
-
-    def test_null_characters_removed(self):
-        original = "prompt\x00\nNegative prompt: neg\x00"
-        result = reconstruct_parameters(
-            original, "clean", "clean_neg", "", ""
-        )
-        assert "\x00" not in result
-
-    def test_roundtrip_parse_reconstruct(self):
-        original = (
-            "masterpiece, 1girl\n"
-            "Negative prompt: bad hands\n"
-            "Steps: 20\n"
-            "Lora hashes: \"model: abc\"\n"
-            "TI hashes: \"embed: def\""
-        )
-        prompt, neg, lora, ti = parse_parameters(original)
-        reconstructed = reconstruct_parameters(
-            original, prompt, neg, lora, ti
-        )
-        p2, n2, l2, t2 = parse_parameters(reconstructed)
-        assert p2 == prompt
-        assert n2 == neg
-        assert l2 == lora
-        assert t2 == ti
+def test_decode_usercomment_ascii():
+    raw_bytes = b"ASCII\x00\x00\x00plain text comment"
+    assert prompt_tools_module.decode_exif_usercomment_bytes(raw_bytes) == "plain text comment"
 
 
-# ==================== Constants ====================
-
-class TestConstants:
-    def test_error_log_file(self):
-        assert ERROR_LOG_FILE == "image_text_prompt_tools_error_log.txt"
-
-    def test_rounding_decimal(self):
-        assert ROUNDING_DECIMAL_PLACE == 2
-
-    def test_replace_underscores(self):
-        assert REPLACE_UNDERSCORES is True
+def test_decode_usercomment_empty_and_none():
+    assert prompt_tools_module.decode_exif_usercomment_bytes(b"") == ""
+    assert prompt_tools_module.decode_exif_usercomment_bytes(None) == ""
 
 
-# ==================== _write_error_log ====================
+def test_decode_usercomment_strips_trailing_nulls():
+    raw_bytes = _make_usercomment("padded", "be") + b"\x00\x00\x00\x00"
+    assert prompt_tools_module.decode_exif_usercomment_bytes(raw_bytes) == "padded"
 
-class TestErrorLog:
-    def test_writes_to_file(self, tmp_path):
-        log_file = str(tmp_path / "test_error.txt")
-        write_error_log(log_file, "test error message")
-        with open(log_file, 'r') as f:
-            content = f.read()
-        assert "test error message" in content
 
-    def test_appends_multiple(self, tmp_path):
-        log_file = str(tmp_path / "test_error.txt")
-        write_error_log(log_file, "error 1")
-        write_error_log(log_file, "error 2")
-        with open(log_file, 'r') as f:
-            content = f.read()
-        assert "error 1" in content
-        assert "error 2" in content
+# ==================== parse_a1111_parameters_text ====================
+
+FULL_PARAMETERS_SAMPLE = (
+    "masterpiece, a cat sitting on a mat, detailed fur\n"
+    "Negative prompt: blurry, low quality, worst quality\n"
+    "Steps: 20, Sampler: Euler a, CFG scale: 7, Seed: 12345, Size: 512x512, "
+    "Lora hashes: \"loraA: abcdef\", TI hashes: \"tiX: 123abc\", Version: v1.6"
+)
+
+
+def test_parse_a1111_full_parameters():
+    parsed_parts = prompt_tools_module.parse_a1111_parameters_text(FULL_PARAMETERS_SAMPLE)
+    assert parsed_parts["prompt"] == "masterpiece, a cat sitting on a mat, detailed fur"
+    assert parsed_parts["negative_prompt"] == "blurry, low quality, worst quality"
+    assert "loraA" in parsed_parts["lora_hashes"]
+    assert "tiX" in parsed_parts["ti_hashes"]
+    assert parsed_parts["params_tail"].startswith("Steps: 20")
+
+
+def test_parse_a1111_prompt_only():
+    parsed_parts = prompt_tools_module.parse_a1111_parameters_text("just a prompt")
+    assert parsed_parts["prompt"] == "just a prompt"
+    assert parsed_parts["negative_prompt"] == ""
+
+
+def test_parse_a1111_null_characters_removed():
+    parsed_parts = prompt_tools_module.parse_a1111_parameters_text("a\x00cat\x00")
+    assert "\x00" not in parsed_parts["prompt"]
+
+
+def test_parse_a1111_multiline_prompt():
+    multiline_parameters = "line one\nline two\nNegative prompt: bad\nSteps: 20"
+    parsed_parts = prompt_tools_module.parse_a1111_parameters_text(multiline_parameters)
+    assert "line one" in parsed_parts["prompt"]
+    assert "line two" in parsed_parts["prompt"]
+    assert parsed_parts["negative_prompt"] == "bad"
+
+
+def test_parse_a1111_empty_string():
+    parsed_parts = prompt_tools_module.parse_a1111_parameters_text("")
+    assert parsed_parts["prompt"] == ""
+    assert parsed_parts["negative_prompt"] == ""
+
+
+def test_parse_a1111_positive_is_everything_before_negative_marker():
+    """the positive prompt is the first block of the raw text and ends where
+    'Negative prompt' starts - the exact semantics the user described"""
+    sample = "PART ONE\nPART TWO\nNegative prompt: bad\nSteps: 20"
+    parsed_parts = prompt_tools_module.parse_a1111_parameters_text(sample)
+    assert parsed_parts["prompt"] == "PART ONE\nPART TWO"
+    assert "Steps" not in parsed_parts["prompt"]
+    assert "bad" not in parsed_parts["prompt"]
+
+
+def test_parse_a1111_multiline_negative_with_capitalized_colon_lines():
+    """regression: the old regex ended the negative at ANY capitalized 'Label:'
+    line, truncating real multi-line negatives like this one"""
+    sample = "cat\nNegative prompt: bad quality\nNote: extra bad\nmore bad\nSteps: 20"
+    parsed_parts = prompt_tools_module.parse_a1111_parameters_text(sample)
+    assert parsed_parts["negative_prompt"] == "bad quality\nNote: extra bad\nmore bad"
+    assert parsed_parts["prompt"] == "cat"
+
+
+def test_parse_a1111_positive_never_contains_negative_or_params():
+    """the positive extraction must stop at the negative marker even when the
+    positive itself is long and structured with its own 'Label:' lines"""
+    structured_positive = "TITLE LINE\nSubject: a cat\nComposition: close-up\nAesthetic: moody"
+    sample = f"{structured_positive}\nNegative prompt: bad\nSteps: 20, Sampler: euler"
+    parsed_parts = prompt_tools_module.parse_a1111_parameters_text(sample)
+    assert parsed_parts["prompt"] == structured_positive
+
+
+def test_parse_a1111_no_negative_marker_positive_ends_at_steps():
+    sample = "just a positive\nsecond line\nSteps: 20, Sampler: euler"
+    parsed_parts = prompt_tools_module.parse_a1111_parameters_text(sample)
+    assert parsed_parts["prompt"] == "just a positive\nsecond line"
+    assert parsed_parts["negative_prompt"] == ""
+
+
+def test_reconstruct_multiline_negative_roundtrip():
+    """regression: replacing a multi-line negative must not duplicate or
+    truncate the capitalized-label lines inside it"""
+    sample = "cat\nNegative prompt: bad quality\nNote: extra bad\nmore bad\nSteps: 20, Seed: 1"
+    reconstructed = prompt_tools_module.reconstruct_a1111_parameters_text(
+        sample, "cat", "completely new negative", "", ""
+    )
+    reparsed = prompt_tools_module.parse_a1111_parameters_text(reconstructed)
+    assert reparsed["negative_prompt"] == "completely new negative"
+    assert "Note: extra bad" not in reconstructed, "old negative lines must be gone"
+    assert "Steps: 20" in reconstructed
+
+
+def test_reconstruct_preserves_standard_format():
+    """a replaced negative keeps the standard 'Negative prompt: value' spacing
+    and the newline before Steps: exactly once"""
+    sample = "cat\nNegative prompt: bad\nSteps: 20"
+    reconstructed = prompt_tools_module.reconstruct_a1111_parameters_text(
+        sample, "cat", "newbad", "", ""
+    )
+    assert "Negative prompt: newbad\nSteps: 20" in reconstructed
+
+
+# ==================== reconstruct_a1111_parameters_text ====================
+
+def test_reconstruct_replaces_all_fields():
+    reconstructed = prompt_tools_module.reconstruct_a1111_parameters_text(
+        FULL_PARAMETERS_SAMPLE, "NEW PROMPT", "NEW NEG", "loraZ: 999", "tiY: 888"
+    )
+    reparsed = prompt_tools_module.parse_a1111_parameters_text(reconstructed)
+    assert reparsed["prompt"] == "NEW PROMPT"
+    assert reparsed["negative_prompt"] == "NEW NEG"
+    assert reparsed["lora_hashes"] == "loraZ: 999"
+    assert reparsed["ti_hashes"] == "tiY: 888"
+    # untouched metadata survives
+    assert "Steps: 20" in reconstructed
+    assert "Euler a" in reconstructed
+
+
+def test_reconstruct_appends_missing_fields():
+    reconstructed = prompt_tools_module.reconstruct_a1111_parameters_text(
+        "only a prompt", "P", "N", "L", "T"
+    )
+    assert "Negative prompt: N" in reconstructed
+    assert "Lora hashes: L" in reconstructed
+    assert "TI hashes: T" in reconstructed
+
+
+def test_reconstruct_roundtrip_preserves_params():
+    reconstructed = prompt_tools_module.reconstruct_a1111_parameters_text(
+        FULL_PARAMETERS_SAMPLE, "x", "y", "z", "w"
+    )
+    assert "Seed: 12345" in reconstructed
+    assert "Version: v1.6" in reconstructed
+
+
+def test_reconstruct_backslash_in_value_not_corrupted():
+    """Regression test: the original implementation interpolated '\\1' + value
+    as a regex replacement string, so values containing backslashes or starting
+    with digits were corrupted or raised errors."""
+    reconstructed = prompt_tools_module.reconstruct_a1111_parameters_text(
+        FULL_PARAMETERS_SAMPLE, "prompt", "C:\\Users\\path\\lora", "lora", "ti"
+    )
+    assert "C:\\Users\\path\\lora" in reconstructed
+
+
+def test_reconstruct_value_starting_with_digit_not_corrupted():
+    """Regression: '\\1' followed by a digit forms an invalid/ambiguous group
+    reference in the original implementation."""
+    reconstructed = prompt_tools_module.reconstruct_a1111_parameters_text(
+        FULL_PARAMETERS_SAMPLE, "prompt", "123startsdigit", "lora", "ti"
+    )
+    assert "123startsdigit" in reconstructed
+
+
+# ==================== simplify_prompt_text ====================
+
+def test_simplify_removes_weight_syntax():
+    assert prompt_tools_module.simplify_prompt_text("(cat:1.3), dog") == "cat, dog"
+
+
+def test_simplify_removes_plain_parentheses():
+    assert prompt_tools_module.simplify_prompt_text("(cat), (dog)") == "cat, dog"
+
+
+def test_simplify_removes_square_brackets():
+    assert prompt_tools_module.simplify_prompt_text("[bird], cat") == "bird, cat"
+
+
+def test_simplify_nested_groups():
+    result = prompt_tools_module.simplify_prompt_text("((cat:1.2):1.3)")
+    assert result == "cat"
+
+
+def test_simplify_collapses_empty_segments():
+    result = prompt_tools_module.simplify_prompt_text("cat,, , dog")
+    assert result == "cat, dog"
+
+
+def test_simplify_keeps_lora_tags():
+    result = prompt_tools_module.simplify_prompt_text("cat, <lora:style:0.8>")
+    assert "<lora:style:0.8>" in result
+
+
+# ==================== balance_prompt_text ====================
+
+def test_balance_removes_duplicate_segments():
+    result = prompt_tools_module.balance_prompt_text("cat, dog, cat")
+    assert result.count("cat") == 1
+    assert "dog" in result
+
+
+def test_balance_dedupe_is_emphasis_insensitive():
+    result = prompt_tools_module.balance_prompt_text("(cat:1.2), cat")
+    assert result.count("cat") == 1
+
+
+def test_balance_removes_duplicate_lora_tags():
+    result = prompt_tools_module.balance_prompt_text(
+        "cat, <lora:style:0.8>, dog, <lora:style:0.8>"
+    )
+    assert result.count("<lora:style:0.8>") == 1
+
+
+def test_balance_clamps_excessive_weights():
+    result = prompt_tools_module.balance_prompt_text("(cat:2.5)")
+    assert ":2.5" not in result
+    assert f":{prompt_tools_module.BALANCE_MAX_EMPHASIS_WEIGHT:g}" in result
+
+
+def test_balance_keeps_reasonable_weights():
+    result = prompt_tools_module.balance_prompt_text("(cat:1.2)")
+    assert "(cat:1.2)" in result
+
+
+def test_balance_order_preserved_first_occurrence():
+    result = prompt_tools_module.balance_prompt_text("zebra, apple, zebra")
+    assert result.index("zebra") < result.index("apple")
+
+
+# ==================== build_a1111_parameters_text ====================
+
+def test_build_parameters_text_full():
+    composed = prompt_tools_module.build_a1111_parameters_text(
+        "cat prompt", "bad things", "Steps: 20, Sampler: euler"
+    )
+    assert composed.startswith("cat prompt")
+    assert "Negative prompt: bad things" in composed
+    assert "Steps: 20" in composed
+
+
+def test_build_parameters_text_no_negative():
+    composed = prompt_tools_module.build_a1111_parameters_text("cat prompt", "", "Steps: 1")
+    assert "Negative prompt:" not in composed
+
+
+# ==================== extract_image_generation_data (synthetic files) ====================
+
+@pytest.fixture
+def png_with_parameters(tmp_path):
+    png_file_path = tmp_path / "synthetic_a1111.png"
+    source_image = Image.new("RGB", (32, 32), (100, 50, 200))
+    png_metadata = PngInfo()
+    png_metadata.add_text("parameters", FULL_PARAMETERS_SAMPLE)
+    source_image.save(str(png_file_path), "PNG", pnginfo=png_metadata)
+    return str(png_file_path)
+
+
+def test_extract_from_png_parameters(png_with_parameters):
+    extracted = prompt_tools_module.extract_image_generation_data(png_with_parameters)
+    assert extracted["source"] == "png-parameters"
+    assert "masterpiece" in extracted["prompt"]
+    assert "blurry" in extracted["negative_prompt"]
+    assert "loraA" in extracted["lora_hashes"]
+
+
+def test_extract_from_plain_png_returns_none(tmp_path):
+    plain_png_path = tmp_path / "plain.png"
+    Image.new("RGB", (32, 32)).save(str(plain_png_path), "PNG")
+    extracted = prompt_tools_module.extract_image_generation_data(str(plain_png_path))
+    assert extracted["source"] == "none"
+    assert extracted["prompt"] == ""
+
+
+def test_extract_from_plain_jpg_returns_none(tmp_path):
+    plain_jpg_path = tmp_path / "plain.jpg"
+    Image.new("RGB", (32, 32)).save(str(plain_jpg_path), "JPEG")
+    extracted = prompt_tools_module.extract_image_generation_data(str(plain_jpg_path))
+    assert extracted["source"] == "none"
+
+
+def test_extract_missing_file_returns_none(tmp_path):
+    extracted = prompt_tools_module.extract_image_generation_data(
+        str(tmp_path / "does_not_exist.jpg")
+    )
+    assert extracted["source"] == "none"

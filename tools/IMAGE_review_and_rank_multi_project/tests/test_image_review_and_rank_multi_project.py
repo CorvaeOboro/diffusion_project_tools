@@ -1,6 +1,6 @@
 """
 Tests for image_review_and_rank_multi_project.py:
-- VALID_IMAGE_EXTS constant
+- IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS constant
 - Settings file structure logic
 """
 import os
@@ -19,26 +19,26 @@ for mod_name in [
 ]:
     sys.modules.setdefault(mod_name, MagicMock())
 
-from image_review_and_rank_multi_project import VALID_IMAGE_EXTS
+from image_review_and_rank_multi_project import IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS
 
 
 # ==================== Constants ====================
 
 class TestConstants:
     def test_valid_image_exts_contains_jpg(self):
-        assert '.jpg' in VALID_IMAGE_EXTS
+        assert '.jpg' in IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS
 
     def test_valid_image_exts_contains_jpeg(self):
-        assert '.jpeg' in VALID_IMAGE_EXTS
+        assert '.jpeg' in IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS
 
     def test_valid_image_exts_contains_png(self):
-        assert '.png' in VALID_IMAGE_EXTS
+        assert '.png' in IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS
 
     def test_valid_image_exts_contains_webp(self):
-        assert '.webp' in VALID_IMAGE_EXTS
+        assert '.webp' in IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS
 
     def test_valid_image_exts_is_tuple(self):
-        assert isinstance(VALID_IMAGE_EXTS, tuple)
+        assert isinstance(IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS, tuple)
 
 
 # ==================== Settings JSON structure ====================

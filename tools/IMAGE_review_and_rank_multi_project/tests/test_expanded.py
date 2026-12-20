@@ -2,7 +2,7 @@
 Expanded tests for image_review_and_rank_multi_project.py:
 - Module metadata (docstring, VERSION, STATUS)
 - Refactoring verification (helpers exist, temp dir uses system temp, debounce, shutil.move)
-- VALID_IMAGE_EXTS constant
+- IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS constant
 - Settings JSON round-trip edge cases
 - _resolve_item_path logic (extracted)
 - _show_status existence
@@ -29,7 +29,7 @@ for mod_name in [
     sys.modules.setdefault(mod_name, MagicMock())
 
 import image_review_and_rank_multi_project as mod
-from image_review_and_rank_multi_project import VALID_IMAGE_EXTS
+from image_review_and_rank_multi_project import IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS
 
 # Read file source for structural inspection (class methods are mocked)
 _SOURCE_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'image_review_and_rank_multi_project.py')
@@ -43,14 +43,32 @@ class TestModuleMetadata:
     def test_has_docstring(self):
         assert mod.__doc__ is not None
 
-    def test_docstring_title(self):
-        assert 'IMAGE REVIEW AND RANK PROJECT SCALE' in mod.__doc__
+    def test_frontmatter_nameshort_present(self):
+        assert 'NAMESHORT:: Review Rank' in mod.__doc__
+
+    def test_frontmatter_namelong_present(self):
+        assert 'NAMELONG:: Image Review and Rank Multi Project' in mod.__doc__
+
+    def test_frontmatter_descriptions_present(self):
+        assert 'DESCRIPTIONSHORT::' in mod.__doc__
+        assert 'DESCRIPTIONLONG::' in mod.__doc__
 
     def test_version_present(self):
         assert 'VERSION::' in mod.__doc__
 
     def test_status_present(self):
-        assert 'STATUS::working' in mod.__doc__
+        assert 'STATUS:: working' in mod.__doc__
+
+    def test_region_markers_present(self):
+        for region_name in [
+            'IMPORT', 'CONST', 'WORKER', 'UI', 'FOLDER', 'LISTS', 'DISPLAY',
+            'WEBP', 'EVENTS', 'COLORS', 'SIZING', 'SETTINGS', 'MAIN'
+        ]:
+            assert f'#region {region_name}' in _FILE_SOURCE
+
+    def test_legacy_section_dividers_removed(self):
+        assert '# ===' not in _FILE_SOURCE
+        assert '# ---' not in _FILE_SOURCE
 
 
 # ==================== Refactoring Verification ====================
@@ -78,8 +96,8 @@ class TestRefactoringVerification:
                 if line.strip().startswith('def ') and 'display_images_async' not in line:
                     break
         method_src = '\n'.join(method_lines)
-        # Should NOT have self.folder_path in temp dir creation
-        assert "os.path.join(self.folder_path, 'temp_anim')" not in method_src
+        # Should NOT have the current image folder in temp dir creation
+        assert "os.path.join(self.current_image_folder_path, 'temp_anim')" not in method_src
         # Should use tempfile.gettempdir()
         assert 'tempfile.gettempdir()' in method_src
 
@@ -120,24 +138,9 @@ class TestRefactoringVerification:
         assert 'shutil.move' in method_src
         assert 'os.rename' not in method_src
 
-    def test_close_event_exists(self):
-        """closeEvent should exist for temp cleanup."""
-        assert 'def closeEvent' in _FILE_SOURCE
-
-    def test_close_event_cleans_temp(self):
-        """closeEvent should call shutil.rmtree on temp_dir."""
-        lines = _FILE_SOURCE.split('\n')
-        in_method = False
-        method_lines = []
-        for line in lines:
-            if 'def closeEvent' in line:
-                in_method = True
-            if in_method:
-                method_lines.append(line)
-                if line.strip().startswith('def ') and 'closeEvent' not in line:
-                    break
-        method_src = '\n'.join(method_lines)
-        assert 'shutil.rmtree' in method_src
+    def test_no_recursive_temp_cleanup(self):
+        """Temporary previews are retained rather than recursively deleted."""
+        assert 'shutil.rmtree' not in _FILE_SOURCE
 
     def test_qdarkstyle_before_show(self):
         """qdarkstyle should be applied before window.show()."""
@@ -147,10 +150,10 @@ class TestRefactoringVerification:
         for i, line in enumerate(lines):
             if 'setStyleSheet(qdarkstyle' in line:
                 style_line = i
-            if 'window.show()' in line:
+            if 'image_review_window.show()' in line:
                 show_line = i
         assert style_line is not None and show_line is not None
-        assert style_line < show_line, "qdarkstyle should be applied before window.show()"
+        assert style_line < show_line, "qdarkstyle should be applied before image_review_window.show()"
 
     def test_no_unused_QScrollBar(self):
         """QScrollBar should not be imported."""
@@ -165,29 +168,29 @@ class TestRefactoringVerification:
             assert 'QMouseEvent' not in line
 
 
-# ==================== VALID_IMAGE_EXTS ====================
+# ==================== IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS ====================
 
 class TestValidImageExts:
     def test_contains_all_formats(self):
         for ext in ['.jpg', '.jpeg', '.png', '.webp']:
-            assert ext in VALID_IMAGE_EXTS
+            assert ext in IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS
 
     def test_is_tuple(self):
-        assert isinstance(VALID_IMAGE_EXTS, tuple)
+        assert isinstance(IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS, tuple)
 
     def test_all_lowercase(self):
-        for ext in VALID_IMAGE_EXTS:
+        for ext in IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS:
             assert ext == ext.lower()
 
     def test_all_start_with_dot(self):
-        for ext in VALID_IMAGE_EXTS:
+        for ext in IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS:
             assert ext.startswith('.')
 
     def test_used_in_source(self):
-        """VALID_IMAGE_EXTS should be used (not inline tuples)."""
+        """IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS should be used (not inline tuples)."""
         # Count usages of the constant vs inline ext tuples
-        uses = _FILE_SOURCE.count('VALID_IMAGE_EXTS')
-        assert uses >= 3, f"VALID_IMAGE_EXTS used {uses} times (expected >= 3)"
+        uses = _FILE_SOURCE.count('IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS')
+        assert uses >= 3, f"IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS used {uses} times (expected >= 3)"
 
 
 # ==================== Settings JSON ====================

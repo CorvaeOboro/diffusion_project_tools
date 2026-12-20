@@ -5,8 +5,6 @@ Tests for image_review_and_rank.py:
 - move_image_to_subfolder path logic (extracted)
 """
 import os
-import sys
-import pytest
 
 
 
@@ -24,7 +22,7 @@ def get_subfolder_path(folder_path, rank):
 
 def filter_images(files):
     """Extracted from MainWindow.load_images."""
-    return [f for f in files if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
+    return [f for f in files if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp', '.webp'))]
 
 
 # ==================== cycle_image_index ====================

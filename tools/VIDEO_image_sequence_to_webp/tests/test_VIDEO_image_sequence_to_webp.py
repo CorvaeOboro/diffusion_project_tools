@@ -1,12 +1,11 @@
 """
 Tests for VIDEO_image_sequence_to_webp.py:
-- natural_key sorting
+- natural_sort_key sorting
 - list_images_in_folder
-- VALID_IMG_EXT constant
+- WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS constant
 """
 import os
 import sys
-import pytest
 
 
 from unittest.mock import MagicMock
@@ -19,64 +18,64 @@ for mod_name in [
     sys.modules.setdefault(mod_name, MagicMock())
 
 from VIDEO_image_sequence_to_webp import (
-    natural_key,
+    natural_sort_key,
     list_images_in_folder,
-    VALID_IMG_EXT,
+    WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS,
 )
 
 
-# ==================== VALID_IMG_EXT ====================
+# ==================== WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS ====================
 
 class TestValidImgExt:
     def test_contains_png(self):
-        assert ".png" in VALID_IMG_EXT
+        assert ".png" in WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS
 
     def test_contains_jpg(self):
-        assert ".jpg" in VALID_IMG_EXT
+        assert ".jpg" in WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS
 
     def test_contains_jpeg(self):
-        assert ".jpeg" in VALID_IMG_EXT
+        assert ".jpeg" in WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS
 
     def test_contains_webp(self):
-        assert ".webp" in VALID_IMG_EXT
+        assert ".webp" in WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS
 
     def test_contains_bmp(self):
-        assert ".bmp" in VALID_IMG_EXT
+        assert ".bmp" in WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS
 
     def test_contains_tiff(self):
-        assert ".tiff" in VALID_IMG_EXT
+        assert ".tiff" in WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS
 
     def test_is_tuple(self):
-        assert isinstance(VALID_IMG_EXT, tuple)
+        assert isinstance(WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS, tuple)
 
 
-# ==================== natural_key ====================
+# ==================== natural_sort_key ====================
 
 class TestNaturalKey:
     def test_simple_string(self):
-        result = natural_key("abc")
+        result = natural_sort_key("abc")
         assert result == ["abc"]
 
     def test_string_with_number(self):
-        result = natural_key("img10")
+        result = natural_sort_key("img10")
         assert result == ["img", 10, ""]
 
     def test_natural_sort_order(self):
         files = ["img10.png", "img2.png", "img1.png"]
-        sorted_files = sorted(files, key=natural_key)
+        sorted_files = sorted(files, key=natural_sort_key)
         assert sorted_files == ["img1.png", "img2.png", "img10.png"]
 
     def test_no_numbers(self):
-        result = natural_key("abc.png")
+        result = natural_sort_key("abc.png")
         assert all(isinstance(x, str) for x in result)
 
     def test_only_number(self):
-        result = natural_key("123")
+        result = natural_sort_key("123")
         assert result == ["", 123, ""]
 
     def test_mixed_sorting(self):
         files = ["frame100", "frame10", "frame1", "frame20"]
-        sorted_files = sorted(files, key=natural_key)
+        sorted_files = sorted(files, key=natural_sort_key)
         assert sorted_files == ["frame1", "frame10", "frame20", "frame100"]
 
 

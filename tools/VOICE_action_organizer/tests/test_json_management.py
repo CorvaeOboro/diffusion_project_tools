@@ -4,7 +4,6 @@ Tests for JSON management functions in voice_action_organizer.py:
 - append_to_json
 - Action normalization and defaults
 """
-import os
 import sys
 import json
 import pytest
@@ -83,7 +82,7 @@ class TestLoadActions:
     def test_load_sets_global_actions(self, sample_json_file):
         mod = _import_module()
         mod.load_actions(sample_json_file)
-        assert len(mod.actions) == 4
+        assert len(mod.voice_organizer_actions) == 4
 
     def test_load_default_path_uses_JSON_DATA(self, tmp_path, sample_actions):
         mod = _import_module()
@@ -91,7 +90,7 @@ class TestLoadActions:
         json_path = str(tmp_path / "voice_action_organizer.json")
         with open(json_path, 'w', encoding='utf-8') as f:
             json.dump(sample_actions, f)
-        mod.JSON_DATA = json_path
+        mod.VOICE_ORGANIZER_JSON_DATA_PATH = json_path
         result = mod.load_actions()
         assert len(result) == 4
 

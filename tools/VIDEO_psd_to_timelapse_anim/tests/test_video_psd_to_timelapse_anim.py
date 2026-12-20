@@ -7,10 +7,8 @@ Tests for video_psd_to_timelapse_anim.py:
 - should_process_psd_file logic (extracted)
 - Constants
 """
-import os
 import sys
 import types
-import pytest
 import numpy as np
 
 
@@ -48,11 +46,11 @@ from VIDEO_psd_to_timelapse_anim import (
     apply_similarity_interpolation,
     images_are_similar,
     TkinterConsole,
-    FIRST_FRAME_HOLD_TIME,
-    LAST_FRAME_HOLD_TIME,
-    GIF_SPEED,
-    WEBM_FRAME_RATE,
-    PHOTOSHOP_EXPORT_JSX,
+    TIMELAPSE_FIRST_FRAME_HOLD_TIME,
+    TIMELAPSE_LAST_FRAME_HOLD_TIME,
+    TIMELAPSE_GIF_SPEED,
+    TIMELAPSE_WEBM_FRAME_RATE,
+    TIMELAPSE_PHOTOSHOP_EXPORT_JSX,
 )
 from PIL import Image
 
@@ -183,20 +181,20 @@ class TestTkinterConsole:
 # ==================== Constants ====================
 
 class TestConstants:
-    def test_first_frame_hold_time(self):
-        assert FIRST_FRAME_HOLD_TIME == 9
+    def test_timelapse_first_frame_hold_time(self):
+        assert TIMELAPSE_FIRST_FRAME_HOLD_TIME == 9
 
-    def test_last_frame_hold_time(self):
-        assert LAST_FRAME_HOLD_TIME == 35
+    def test_timelapse_last_frame_hold_time(self):
+        assert TIMELAPSE_LAST_FRAME_HOLD_TIME == 35
 
-    def test_gif_speed(self):
-        assert GIF_SPEED == 130
+    def test_timelapse_gif_speed(self):
+        assert TIMELAPSE_GIF_SPEED == 130
 
-    def test_webm_frame_rate(self):
-        assert WEBM_FRAME_RATE == 5
+    def test_timelapse_webm_frame_rate(self):
+        assert TIMELAPSE_WEBM_FRAME_RATE == 5
 
     def test_jsx_filename(self):
-        assert PHOTOSHOP_EXPORT_JSX == "video_psd_to_timelapse_export.jsx"
+        assert TIMELAPSE_PHOTOSHOP_EXPORT_JSX == "video_psd_to_timelapse_export.jsx"
 
 
 # ==================== images_are_similar (numpy MSE) ====================
@@ -220,8 +218,8 @@ class TestImagesAreSimilar:
         img1 = Image.new("RGB", (10, 10), (100, 100, 100))
         img2 = Image.new("RGB", (10, 10), (101, 101, 101))
         # MSE = 1, so threshold=2 -> similar, threshold=0.5 -> not similar
-        assert images_are_similar(img1, img2, threshold=2) is True
-        assert images_are_similar(img1, img2, threshold=0.5) is False
+        assert images_are_similar(img1, img2, similarity_threshold=2) is True
+        assert images_are_similar(img1, img2, similarity_threshold=0.5) is False
 
     def test_rgba_input_handled(self):
         img1 = Image.new("RGBA", (10, 10), (128, 128, 128, 255))
@@ -232,6 +230,13 @@ class TestImagesAreSimilar:
 
 # ==================== Module Metadata ====================
 
+import re
+from pathlib import Path
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "VIDEO_psd_to_timelapse_anim.py"
+MODULE_SOURCE = MODULE_PATH.read_text(encoding="utf-8")
+
+
 class TestModuleMetadata:
     def test_version_in_docstring(self):
         import VIDEO_psd_to_timelapse_anim as mod
@@ -240,3 +245,66 @@ class TestModuleMetadata:
     def test_status_in_docstring(self):
         import VIDEO_psd_to_timelapse_anim as mod
         assert "STATUS::" in mod.__doc__
+
+    def test_required_frontmatter_fields_present(self):
+        for metadata_field in (
+            "VERSION", "STATUS", "DESCRIPTIONSHORT", "DESCRIPTIONLONG", "NAMESHORT", "NAMELONG"
+        ):
+            assert re.search(rf"^{metadata_field}:: .+$", MODULE_SOURCE, re.MULTILINE)
+
+    def test_status_is_spaced_dataview_format(self):
+        assert "STATUS:: working" in MODULE_SOURCE
+        assert "STATUS: working" not in MODULE_SOURCE
+
+    def test_required_regions_present(self):
+        required_regions = {
+            "DOCS", "IMPORT", "CONST", "CONSOLE", "ARGS", "FRAMES", "ANIM", "PSD",
+            "PSPROC", "RESIZE", "JSX", "BATCH", "CONV", "LAYERS", "GUI", "MAIN"
+        }
+        region_names = set(re.findall(r"^\s*#region\s+([A-Z]+)\s*$", MODULE_SOURCE, re.MULTILINE))
+        assert required_regions <= region_names
+
+    def test_regions_are_balanced_and_short(self):
+        region_names = re.findall(r"^\s*#region\s+([A-Z]+)\s*$", MODULE_SOURCE, re.MULTILINE)
+        end_count = len(re.findall(r"^\s*#endregion\s*$", MODULE_SOURCE, re.MULTILINE))
+        assert len(region_names) == end_count
+        assert all(len(region_name) < 10 for region_name in region_names)
+
+    def test_no_legacy_section_dividers(self):
+        assert "# ----------" not in MODULE_SOURCE
+        assert "# ==========" not in MODULE_SOURCE
+        assert "#//====" not in MODULE_SOURCE
+
+    def test_contextual_names_present(self):
+        for contextual_name in (
+            "timelapse_log_callback",
+            "timelapse_progress_callback",
+            "animation_frame_arrays",
+            "photoshop_app",
+            "photoshop_document",
+            "frames_input_folder",
+            "frames_output_dir",
+            "timelapse_frame_image_paths",
+            "psd_source_file_path",
+            "animation_file_type",
+            "parsed_cli_args",
+        ):
+            assert contextual_name in MODULE_SOURCE
+
+    def test_stale_generic_names_removed(self):
+        assert "self.log_callback" not in MODULE_SOURCE
+        for stale_name in (
+            "FIRST_FRAME_HOLD_TIME", "LAST_FRAME_HOLD_TIME", "GIF_SPEED", "WEBM_FRAME_RATE",
+        ):
+            assert not re.search(rf"(?<!TIMELAPSE_){stale_name}", MODULE_SOURCE)
+
+    def test_no_short_variable_names(self):
+        short_assignments = re.findall(r"^\s+([a-z])\s*=[^=]", MODULE_SOURCE, re.MULTILINE)
+        assert short_assignments == []
+
+    def test_cli_argument_names_unchanged(self):
+        for cli_argument in (
+            "'--input'", "'--max_size'", "'--file_type'", "'--output_name'",
+            "'--jsx_path'", "'--delete_frames_mode'", "'--keep_temp_psd'",
+        ):
+            assert cli_argument in MODULE_SOURCE

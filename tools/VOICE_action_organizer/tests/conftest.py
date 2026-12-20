@@ -5,8 +5,6 @@ import os
 import sys
 import json
 import pytest
-import tempfile
-import shutil
 
 # Add the tool directory to sys.path so direct imports work
 TOOL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

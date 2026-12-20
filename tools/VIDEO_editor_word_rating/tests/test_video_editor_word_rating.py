@@ -6,10 +6,8 @@ Tests for video_editor_word_rating.py:
 - SRT timestamp parsing logic
 """
 import os
-import sys
 import re
 import datetime
-import pytest
 
 
 
@@ -203,3 +201,95 @@ class TestParseYoutubeTimestamp:
 
     def test_invalid(self):
         assert parse_youtube_timestamp("no timestamp") is None
+
+
+# ==================== frontmatter + region metadata ====================
+
+class TestModuleMetadata:
+    @staticmethod
+    def _source():
+        tool_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        module_path = os.path.join(tool_dir, "VIDEO_editor_word_rating.py")
+        with open(module_path, encoding="utf-8") as source_file_handle:
+            return source_file_handle.read()
+
+    def test_frontmatter_fields_present(self):
+        source = self._source()
+        for field in ("VERSION::", "STATUS::", "DESCRIPTIONSHORT::",
+                      "DESCRIPTIONLONG::", "NAMESHORT::", "NAMELONG::"):
+            assert field in source, f"missing frontmatter field {field}"
+
+    def test_status_working_spaced_format(self):
+        source = self._source()
+        assert "STATUS:: working" in source
+
+    def test_required_regions_present(self):
+        source = self._source()
+        for region in ("DOCS", "IMPORT", "TLINE", "WORDS", "SRT", "EDITOR",
+                       "ACTIONS", "LOAD", "EXPORT", "OPEN", "PLAYBK", "VOSK",
+                       "EVENTS", "AUDIO", "TRANSCT", "FILLER", "MAIN"):
+            assert f"#region {region}" in source, f"missing region {region}"
+
+    def test_regions_balanced_and_short(self):
+        source = self._source()
+        opens = re.findall(r"#region (\w+)", source)
+        closes = re.findall(r"#endregion", source)
+        assert len(opens) == len(closes), f"{len(opens)} opens vs {len(closes)} closes"
+        for region_name in opens:
+            assert len(region_name) < 10, f"region {region_name} too long"
+            assert region_name.isupper(), f"region {region_name} not uppercase"
+
+    def test_no_legacy_section_dividers(self):
+        source = self._source()
+        assert "# -----" not in source
+        assert "#//" not in source
+
+    def test_contextual_variable_names(self):
+        source = self._source()
+        for expected_name in ("painted_regions", "editor_video_path",
+                              "editor_media_player", "editor_status_label",
+                              "transcript_words", "word_rating_app", "editor_window",
+                              "vosk_recognizer", "playback_proxy_path"):
+            assert expected_name in source, f"missing contextual name {expected_name}"
+
+    def test_stale_generic_names_removed(self):
+        import ast
+        tree = ast.parse(self._source())
+        assigned = set()
+        class NameCollector(ast.NodeVisitor):
+            def visit_Name(self, node):
+                if isinstance(node.ctx, ast.Store):
+                    assigned.add(node.id)
+                self.generic_visit(node)
+            def visit_arg(self, node):
+                assigned.add(node.arg)
+                self.generic_visit(node)
+        NameCollector().visit(tree)
+        for stale_name in ("app", "win", "file", "data", "word", "event", "pos",
+                           "regions", "words", "merged", "result", "model", "rec", "wf"):
+            assert stale_name not in assigned, f"stale name still present: {stale_name}"
+
+    def test_no_single_letter_assignments(self):
+        import ast
+        tree = ast.parse(self._source())
+        offenders = []
+        class NameCollector(ast.NodeVisitor):
+            def visit_Name(self, node):
+                if isinstance(node.ctx, ast.Store) and len(node.id) == 1 and node.id not in ("x", "y", "z", "_"):
+                    offenders.append(node.id)
+                self.generic_visit(node)
+        NameCollector().visit(tree)
+        assert not offenders, f"single-letter assignments: {offenders}"
+
+    def test_attribute_string_references_consistent(self):
+        source = self._source()
+        assert "getattr(self, 'editor_video_duration', 0)" in source
+        assert "hasattr(self, 'editor_temp_proxy_path')" in source
+        assert "getattr(self, 'duration', 0)" not in source
+        assert "hasattr(self, 'temp_proxy')" not in source or "editor_temp_proxy_path" in source
+
+    def test_word_dict_keys_preserved(self):
+        source = self._source()
+        for dict_key in ("'word'", "'start'", "'end'", "'status'",
+                         "'video_path'", "'timeline'", "'words'", "'filter_words'"):
+            assert dict_key in source, f"missing dict key {dict_key}"

@@ -37,14 +37,31 @@ from image_metadata_badword_scanner import (
 # ==================== Module Metadata ====================
 
 class TestModuleMetadata:
-    def test_docstring_title(self):
-        assert 'IMAGE METADATA BAD WORD SCANNER' in mod.__doc__
+    def test_frontmatter_nameshort_present(self):
+        assert 'NAMESHORT:: Badword Scanner' in mod.__doc__
+
+    def test_frontmatter_namelong_present(self):
+        assert 'NAMELONG:: Image Metadata Badword Scanner' in mod.__doc__
+
+    def test_frontmatter_descriptions_present(self):
+        assert 'DESCRIPTIONSHORT::' in mod.__doc__
+        assert 'DESCRIPTIONLONG::' in mod.__doc__
 
     def test_version_present(self):
         assert 'VERSION::' in mod.__doc__
 
     def test_status_present(self):
-        assert 'STATUS::working' in mod.__doc__
+        assert 'STATUS:: working' in mod.__doc__
+
+    def test_region_markers_present(self):
+        source = inspect.getsource(mod)
+        for region_name in ['IMPORT', 'TYPES', 'SCANNER', 'CORE', 'UI', 'MAIN']:
+            assert f'#region {region_name}' in source
+
+    def test_legacy_section_dividers_removed(self):
+        source = inspect.getsource(mod)
+        assert '#//' not in source
+        assert '# ---' not in source
 
     def test_no_inline_import_re(self):
         """All inline 'import re' should be removed; only top-level import remains."""

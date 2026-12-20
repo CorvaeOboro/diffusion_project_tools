@@ -3,16 +3,16 @@ Tests for video_clip_marker.py:
 - get_marker_json_path
 - save_markers_to_json / load_markers_from_json
 - get_update_delay_ms
-- VIDEO_EXTENSIONS constant
+- CLIP_MARKER_VIDEO_EXTENSIONS constant
 - Navigation: prev_video / next_video index logic
 """
 import os
 import sys
 import json
-import pytest
+import re
+from pathlib import Path
 
-
-from unittest.mock import MagicMock, patch, PropertyMock
+from unittest.mock import MagicMock, patch
 
 # Mock tkinter and PIL before import
 _mock_tk = MagicMock()
@@ -32,8 +32,9 @@ import cv2
 import numpy as np
 
 from VIDEO_clip_marker import (
-    VIDEO_EXTENSIONS,
-    CLIP_FRAME_COUNT,
+    CLIP_MARKER_VIDEO_EXTENSIONS,
+    CLIP_MARKER_DEFAULT_CLIP_FRAME_COUNT,
+    CLIP_MARKER_PROXY_SIZES,
     VideoReviewClipGenerator,
     PreviewProxyBuilder,
     format_timecode,
@@ -43,6 +44,54 @@ from VIDEO_clip_marker import (
 )
 
 
+MODULE_PATH = Path(__file__).resolve().parents[1] / "VIDEO_clip_marker.py"
+MODULE_SOURCE = MODULE_PATH.read_text(encoding="utf-8")
+
+
+class TestModuleMetadata:
+    def test_required_frontmatter_fields_present(self):
+        for metadata_field in (
+            "VERSION", "STATUS", "DESCRIPTIONSHORT", "DESCRIPTIONLONG", "NAMESHORT", "NAMELONG"
+        ):
+            assert re.search(rf"^{metadata_field}:: .+$", MODULE_SOURCE, re.MULTILINE)
+
+    def test_status_is_spaced_dataview_format(self):
+        assert "STATUS:: working" in MODULE_SOURCE
+        assert "STATUS: working" not in MODULE_SOURCE
+
+    def test_required_regions_present(self):
+        required_regions = {
+            "DOCS", "IMPORT", "CONST", "TIME", "PROXY", "CLIP", "UI", "UTIL",
+            "FILES", "PREVIEW", "PLAYBK", "MARKS", "TLINE", "EXPORT", "LOOP", "MAIN"
+        }
+        region_names = set(re.findall(r"^\s*#region\s+([A-Z]+)\s*$", MODULE_SOURCE, re.MULTILINE))
+        assert required_regions <= region_names
+
+    def test_regions_are_balanced_and_short(self):
+        region_names = re.findall(r"^\s*#region\s+([A-Z]+)\s*$", MODULE_SOURCE, re.MULTILINE)
+        end_count = len(re.findall(r"^\s*#endregion\s*$", MODULE_SOURCE, re.MULTILINE))
+        assert len(region_names) == end_count
+        assert all(len(region_name) < 10 for region_name in region_names)
+
+    def test_no_legacy_section_dividers(self):
+        assert "# ----------" not in MODULE_SOURCE
+        assert "# ==========" not in MODULE_SOURCE
+
+    def test_contextual_constants_and_values(self):
+        assert CLIP_MARKER_DEFAULT_CLIP_FRAME_COUNT == 73
+        assert CLIP_MARKER_VIDEO_EXTENSIONS == ('.mp4', '.avi', '.mov', '.mkv')
+        assert CLIP_MARKER_PROXY_SIZES["360p"] == 360
+
+    def test_stale_generic_instance_names_removed(self):
+        for stale_source in (
+            "self.video_files", "self.current_frame_index", "self.marker_canvas",
+            "self.preview_cap", "self.proxy_builder", "self.playback_speed_var"
+        ):
+            assert stale_source not in MODULE_SOURCE
+        assert "self.clip_marker_frame_markers" in MODULE_SOURCE
+        assert "self._clip_marker_last_frame" in MODULE_SOURCE
+
+
 def _make_app():
     """Create a VideoReviewClipGenerator with fully mocked tkinter root."""
     mock_root = MagicMock()
@@ -50,55 +99,54 @@ def _make_app():
     with patch.object(VideoReviewClipGenerator, '__init__', lambda self, root: None):
         app = VideoReviewClipGenerator(mock_root)
     # Set up minimum attributes the methods need
-    app.root = mock_root
-    app.video_files = []
-    app.current_video_index = 0
-    app.cap = None
-    app.frame_count = 0
-    app.current_frame_index = 0
-    app.is_playing = False
-    app.was_playing = False
-    app.fps = 30.0
-    app.markers = []
-    app.status_label = MagicMock()
-    app.play_pause_btn = MagicMock()
-    app.timeline_scale = MagicMock()
-    app.marker_canvas = MagicMock()
-    app.pre_seconds_var = MagicMock()
-    app.pre_seconds_var.get.return_value = 0.0
-    app.post_seconds_var = MagicMock()
-    app.post_seconds_var.get.return_value = 2.0
-    app.playback_speed_var = MagicMock()
-    app.playback_speed_var.get.return_value = 1.0
-    app.include_audio_var = MagicMock()
-    app.include_audio_var.get.return_value = False
-    app.speed_label = MagicMock()
-    app.canvas = MagicMock()
-    app.marker_canvas.winfo_width.return_value = 520
-    app.marker_canvas.winfo_height.return_value = 56
-    app.time_label = MagicMock()
-    app.frame_label = MagicMock()
-    app.preview_cap = None
-    app.proxy_builder = None
-    app._last_read_index = -2
-    app._last_frame = None
-    app._render_pending = False
-    app._play_clock = None
-    app._canvas_image_id = None
+    app.clip_marker_root_window = mock_root
+    app.clip_marker_video_file_paths = []
+    app.clip_marker_current_video_index = 0
+    app.clip_marker_video_capture = None
+    app.clip_marker_frame_count = 0
+    app.clip_marker_current_frame_index = 0
+    app.clip_marker_is_playing = False
+    app.clip_marker_was_playing_before_scrub = False
+    app.clip_marker_video_fps = 30.0
+    app.clip_marker_frame_markers = []
+    app.clip_marker_status_label = MagicMock()
+    app.clip_marker_play_pause_button = MagicMock()
+    app.clip_marker_timeline_canvas = MagicMock()
+    app.clip_marker_pre_seconds_var = MagicMock()
+    app.clip_marker_pre_seconds_var.get.return_value = 0.0
+    app.clip_marker_post_seconds_var = MagicMock()
+    app.clip_marker_post_seconds_var.get.return_value = 2.0
+    app.clip_marker_playback_speed_var = MagicMock()
+    app.clip_marker_playback_speed_var.get.return_value = 1.0
+    app.clip_marker_include_audio_var = MagicMock()
+    app.clip_marker_include_audio_var.get.return_value = False
+    app.clip_marker_speed_label = MagicMock()
+    app.clip_marker_video_canvas = MagicMock()
+    app.clip_marker_timeline_canvas.winfo_width.return_value = 520
+    app.clip_marker_timeline_canvas.winfo_height.return_value = 56
+    app.clip_marker_time_label = MagicMock()
+    app.clip_marker_frame_label = MagicMock()
+    app.clip_marker_preview_capture = None
+    app.clip_marker_proxy_builder = None
+    app._clip_marker_last_read_frame_index = -2
+    app._clip_marker_last_frame = None
+    app._clip_marker_render_pending = False
+    app._clip_marker_play_clock = None
+    app._clip_marker_canvas_image_id = None
     return app
 
 
-# ==================== VIDEO_EXTENSIONS ====================
+# ==================== CLIP_MARKER_VIDEO_EXTENSIONS ====================
 
 class TestVideoExtensions:
     def test_contains_common_formats(self):
-        assert '.mp4' in VIDEO_EXTENSIONS
-        assert '.avi' in VIDEO_EXTENSIONS
-        assert '.mov' in VIDEO_EXTENSIONS
-        assert '.mkv' in VIDEO_EXTENSIONS
+        assert '.mp4' in CLIP_MARKER_VIDEO_EXTENSIONS
+        assert '.avi' in CLIP_MARKER_VIDEO_EXTENSIONS
+        assert '.mov' in CLIP_MARKER_VIDEO_EXTENSIONS
+        assert '.mkv' in CLIP_MARKER_VIDEO_EXTENSIONS
 
     def test_is_tuple(self):
-        assert isinstance(VIDEO_EXTENSIONS, tuple)
+        assert isinstance(CLIP_MARKER_VIDEO_EXTENSIONS, tuple)
 
 
 # ==================== get_marker_json_path ====================
@@ -128,7 +176,7 @@ class TestMarkerPersistence:
     def test_save_creates_json_file(self, tmp_path):
         app = _make_app()
         video_path = str(tmp_path / "vid.mp4")
-        app.markers = [5, 20, 100]
+        app.clip_marker_frame_markers = [5, 20, 100]
         app.save_markers_to_json(video_path)
 
         json_path = app.get_marker_json_path(video_path)
@@ -145,13 +193,13 @@ class TestMarkerPersistence:
             json.dump({"markers": [30, 10, 50]}, f)
 
         app.load_markers_from_json(video_path)
-        assert app.markers == [10, 30, 50]  # sorted
+        assert app.clip_marker_frame_markers == [10, 30, 50]  # sorted
 
     def test_load_empty_when_no_file(self, tmp_path):
         app = _make_app()
         video_path = str(tmp_path / "nonexistent.mp4")
         app.load_markers_from_json(video_path)
-        assert app.markers == []
+        assert app.clip_marker_frame_markers == []
 
     def test_load_handles_corrupt_json(self, tmp_path):
         app = _make_app()
@@ -160,22 +208,22 @@ class TestMarkerPersistence:
         with open(json_path, 'w') as f:
             f.write("{bad json!!!")
         app.load_markers_from_json(video_path)
-        assert app.markers == []
+        assert app.clip_marker_frame_markers == []
 
     def test_roundtrip(self, tmp_path):
         app = _make_app()
         video_path = str(tmp_path / "vid.mp4")
-        app.markers = [1, 50, 200]
+        app.clip_marker_frame_markers = [1, 50, 200]
         app.save_markers_to_json(video_path)
 
-        app.markers = []
+        app.clip_marker_frame_markers = []
         app.load_markers_from_json(video_path)
-        assert app.markers == [1, 50, 200]
+        assert app.clip_marker_frame_markers == [1, 50, 200]
 
     def test_save_empty_markers(self, tmp_path):
         app = _make_app()
         video_path = str(tmp_path / "vid.mp4")
-        app.markers = []
+        app.clip_marker_frame_markers = []
         app.save_markers_to_json(video_path)
 
         json_path = app.get_marker_json_path(video_path)
@@ -189,43 +237,43 @@ class TestMarkerPersistence:
 class TestGetUpdateDelayMs:
     def test_default_30fps_1x_speed(self):
         app = _make_app()
-        app.fps = 30.0
-        app.playback_speed_var.get.return_value = 1.0
+        app.clip_marker_video_fps = 30.0
+        app.clip_marker_playback_speed_var.get.return_value = 1.0
         delay = app.get_update_delay_ms()
         assert delay == 33  # 1000/30 ~= 33
 
     def test_60fps_1x_speed(self):
         app = _make_app()
-        app.fps = 60.0
-        app.playback_speed_var.get.return_value = 1.0
+        app.clip_marker_video_fps = 60.0
+        app.clip_marker_playback_speed_var.get.return_value = 1.0
         delay = app.get_update_delay_ms()
         assert delay == 17  # 1000/60 ~= 17
 
     def test_30fps_2x_speed(self):
         app = _make_app()
-        app.fps = 30.0
-        app.playback_speed_var.get.return_value = 2.0
+        app.clip_marker_video_fps = 30.0
+        app.clip_marker_playback_speed_var.get.return_value = 2.0
         delay = app.get_update_delay_ms()
         assert delay == 17  # 1000/60 ~= 17
 
     def test_30fps_half_speed(self):
         app = _make_app()
-        app.fps = 30.0
-        app.playback_speed_var.get.return_value = 0.5
+        app.clip_marker_video_fps = 30.0
+        app.clip_marker_playback_speed_var.get.return_value = 0.5
         delay = app.get_update_delay_ms()
         assert delay == 67  # 1000/15 ~= 67
 
     def test_zero_fps_defaults(self):
         app = _make_app()
-        app.fps = 0.0
-        app.playback_speed_var.get.return_value = 1.0
+        app.clip_marker_video_fps = 0.0
+        app.clip_marker_playback_speed_var.get.return_value = 1.0
         delay = app.get_update_delay_ms()
         assert delay == 33  # Falls back to 30fps
 
     def test_returns_at_least_1ms(self):
         app = _make_app()
-        app.fps = 10000.0
-        app.playback_speed_var.get.return_value = 3.0
+        app.clip_marker_video_fps = 10000.0
+        app.clip_marker_playback_speed_var.get.return_value = 3.0
         delay = app.get_update_delay_ms()
         assert delay >= 1
 
@@ -235,44 +283,44 @@ class TestGetUpdateDelayMs:
 class TestNavigation:
     def test_next_video_wraps(self):
         app = _make_app()
-        app.video_files = ["a.mp4", "b.mp4", "c.mp4"]
-        app.current_video_index = 2
+        app.clip_marker_video_file_paths = ["a.mp4", "b.mp4", "c.mp4"]
+        app.clip_marker_current_video_index = 2
         with patch.object(app, 'load_video'):
             app.next_video()
-        assert app.current_video_index == 0
+        assert app.clip_marker_current_video_index == 0
 
     def test_prev_video_wraps(self):
         app = _make_app()
-        app.video_files = ["a.mp4", "b.mp4", "c.mp4"]
-        app.current_video_index = 0
+        app.clip_marker_video_file_paths = ["a.mp4", "b.mp4", "c.mp4"]
+        app.clip_marker_current_video_index = 0
         with patch.object(app, 'load_video'):
             app.prev_video()
-        assert app.current_video_index == 2
+        assert app.clip_marker_current_video_index == 2
 
     def test_next_video_increments(self):
         app = _make_app()
-        app.video_files = ["a.mp4", "b.mp4", "c.mp4"]
-        app.current_video_index = 0
+        app.clip_marker_video_file_paths = ["a.mp4", "b.mp4", "c.mp4"]
+        app.clip_marker_current_video_index = 0
         with patch.object(app, 'load_video'):
             app.next_video()
-        assert app.current_video_index == 1
+        assert app.clip_marker_current_video_index == 1
 
     def test_prev_video_decrements(self):
         app = _make_app()
-        app.video_files = ["a.mp4", "b.mp4", "c.mp4"]
-        app.current_video_index = 1
+        app.clip_marker_video_file_paths = ["a.mp4", "b.mp4", "c.mp4"]
+        app.clip_marker_current_video_index = 1
         with patch.object(app, 'load_video'):
             app.prev_video()
-        assert app.current_video_index == 0
+        assert app.clip_marker_current_video_index == 0
 
     def test_next_no_files(self):
         app = _make_app()
-        app.video_files = []
+        app.clip_marker_video_file_paths = []
         app.next_video()  # Should not crash
 
     def test_prev_no_files(self):
         app = _make_app()
-        app.video_files = []
+        app.clip_marker_video_file_paths = []
         app.prev_video()  # Should not crash
 
 
@@ -281,15 +329,15 @@ class TestNavigation:
 class TestTogglePlayPause:
     def test_play_to_pause(self):
         app = _make_app()
-        app.is_playing = True
+        app.clip_marker_is_playing = True
         app.toggle_play_pause()
-        assert app.is_playing is False
+        assert app.clip_marker_is_playing is False
 
     def test_pause_to_play(self):
         app = _make_app()
-        app.is_playing = False
+        app.clip_marker_is_playing = False
         app.toggle_play_pause()
-        assert app.is_playing is True
+        assert app.clip_marker_is_playing is True
 
 
 # ==================== on_speed_change ====================
@@ -298,22 +346,22 @@ class TestOnSpeedChange:
     def test_sets_speed(self):
         app = _make_app()
         app.on_speed_change("2.0")
-        app.playback_speed_var.set.assert_called_with(2.0)
+        app.clip_marker_playback_speed_var.set.assert_called_with(2.0)
 
     def test_clamps_low(self):
         app = _make_app()
         app.on_speed_change("0.1")
-        app.playback_speed_var.set.assert_called_with(0.25)
+        app.clip_marker_playback_speed_var.set.assert_called_with(0.25)
 
     def test_clamps_high(self):
         app = _make_app()
         app.on_speed_change("10.0")
-        app.playback_speed_var.set.assert_called_with(3.0)
+        app.clip_marker_playback_speed_var.set.assert_called_with(3.0)
 
     def test_invalid_value_defaults(self):
         app = _make_app()
         app.on_speed_change("not_a_number")
-        app.playback_speed_var.set.assert_called_with(1.0)
+        app.clip_marker_playback_speed_var.set.assert_called_with(1.0)
 
 
 # ==================== Scrub State ====================
@@ -321,22 +369,22 @@ class TestOnSpeedChange:
 class TestScrubState:
     def test_on_scrub_start_pauses(self):
         app = _make_app()
-        app.is_playing = True
+        app.clip_marker_is_playing = True
         app.on_scrub_start(MagicMock())
-        assert app.is_playing is False
-        assert app.was_playing is True
+        assert app.clip_marker_is_playing is False
+        assert app.clip_marker_was_playing_before_scrub is True
 
     def test_on_scrub_end_restores_play(self):
         app = _make_app()
-        app.was_playing = True
+        app.clip_marker_was_playing_before_scrub = True
         app.on_scrub_end(MagicMock())
-        assert app.is_playing is True
+        assert app.clip_marker_is_playing is True
 
     def test_on_scrub_end_stays_paused(self):
         app = _make_app()
-        app.was_playing = False
+        app.clip_marker_was_playing_before_scrub = False
         app.on_scrub_end(MagicMock())
-        assert app.is_playing is False
+        assert app.clip_marker_is_playing is False
 
 
 # ==================== Time formatting / ruler ====================
@@ -370,13 +418,13 @@ class TestFormatting:
 class TestTimelineMapping:
     def test_roundtrip(self):
         app = _make_app()
-        app.frame_count = 301
+        app.clip_marker_frame_count = 301
         for f in (0, 1, 150, 299, 300):
             assert app.x_to_frame(app.frame_to_x(f, 520), 520) == f
 
     def test_x_clamped(self):
         app = _make_app()
-        app.frame_count = 100
+        app.clip_marker_frame_count = 100
         assert app.x_to_frame(-50, 520) == 0
         assert app.x_to_frame(5000, 520) == 99
 
@@ -386,24 +434,24 @@ class TestTimelineMapping:
 class TestSeekAndMarkers:
     def test_seek_clamps_and_schedules_render(self):
         app = _make_app()
-        app.cap = MagicMock()
-        app.frame_count = 100
+        app.clip_marker_video_capture = MagicMock()
+        app.clip_marker_frame_count = 100
         app.seek(500)
-        assert app.current_frame_index == 99
-        app.root.after_idle.assert_called_once()
+        assert app.clip_marker_current_frame_index == 99
+        app.clip_marker_root_window.after_idle.assert_called_once()
         app.seek(-3)
-        assert app.current_frame_index == 0
-        app.root.after_idle.assert_called_once()  # coalesced while a render is pending
+        assert app.clip_marker_current_frame_index == 0
+        app.clip_marker_root_window.after_idle.assert_called_once()  # coalesced while a render is pending
 
     def test_seek_without_video_noop(self):
         app = _make_app()
         app.seek(10)
-        assert app.current_frame_index == 0
+        assert app.clip_marker_current_frame_index == 0
 
     def test_jump_marker(self):
         app = _make_app()
-        app.markers = [10, 50, 90]
-        app.current_frame_index = 50
+        app.clip_marker_frame_markers = [10, 50, 90]
+        app.clip_marker_current_frame_index = 50
         with patch.object(app, 'seek') as seek:
             app.jump_marker(1)
             seek.assert_called_with(90)
@@ -412,22 +460,22 @@ class TestSeekAndMarkers:
 
     def test_delete_marker_near_playhead(self, tmp_path):
         app = _make_app()
-        app.cap = MagicMock()
-        app.video_files = [str(tmp_path / "v.mp4")]
-        app.frame_count = 200
-        app.markers = [20, 100]
-        app.current_frame_index = 105
+        app.clip_marker_video_capture = MagicMock()
+        app.clip_marker_video_file_paths = [str(tmp_path / "v.mp4")]
+        app.clip_marker_frame_count = 200
+        app.clip_marker_frame_markers = [20, 100]
+        app.clip_marker_current_frame_index = 105
         app.delete_marker()
-        assert app.markers == [20]
+        assert app.clip_marker_frame_markers == [20]
 
     def test_delete_marker_too_far(self, tmp_path):
         app = _make_app()
-        app.cap = MagicMock()
-        app.video_files = [str(tmp_path / "v.mp4")]
-        app.markers = [20]
-        app.current_frame_index = 150
+        app.clip_marker_video_capture = MagicMock()
+        app.clip_marker_video_file_paths = [str(tmp_path / "v.mp4")]
+        app.clip_marker_frame_markers = [20]
+        app.clip_marker_current_frame_index = 150
         app.delete_marker()
-        assert app.markers == [20]
+        assert app.clip_marker_frame_markers == [20]
 
 
 # ==================== Preview proxy ====================
@@ -444,20 +492,20 @@ class TestPreviewProxy:
     def test_proxy_path_changes_with_settings_and_mtime(self, tmp_path):
         src = tmp_path / "clip.avi"
         src.write_bytes(b"x")
-        p1 = get_proxy_path(str(src), 360, cache_dir=str(tmp_path))
-        assert p1 != get_proxy_path(str(src), 480, cache_dir=str(tmp_path))
+        p1 = get_proxy_path(str(src), 360, clip_marker_proxy_cache_dir_path=str(tmp_path))
+        assert p1 != get_proxy_path(str(src), 480, clip_marker_proxy_cache_dir_path=str(tmp_path))
         os.utime(src, ns=(1, 1))
-        assert p1 != get_proxy_path(str(src), 360, cache_dir=str(tmp_path))
+        assert p1 != get_proxy_path(str(src), 360, clip_marker_proxy_cache_dir_path=str(tmp_path))
         assert p1.endswith(".avi")
 
     def test_builder_creates_downscaled_proxy_with_same_frame_count(self, tmp_path):
         src = tmp_path / "src.avi"
         _write_test_video(src, frames=24)
         proxy = str(tmp_path / "cache" / "proxy.avi")
-        builder = PreviewProxyBuilder(str(src), proxy, max_height=120)
+        builder = PreviewProxyBuilder(str(src), proxy, clip_marker_proxy_max_height=120)
         builder.run()
-        assert builder.error is None
-        assert builder.done and builder.progress == 1.0
+        assert builder.clip_marker_build_error_message is None
+        assert builder.clip_marker_build_finished and builder.clip_marker_build_progress_ratio == 1.0
         cap = cv2.VideoCapture(proxy)
         assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == 24
         assert int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) == 120
@@ -469,14 +517,14 @@ class TestPreviewProxy:
         src = tmp_path / "src.avi"
         _write_test_video(src, frames=10)
         proxy = str(tmp_path / "proxy.avi")
-        builder = PreviewProxyBuilder(str(src), proxy, max_height=120)
+        builder = PreviewProxyBuilder(str(src), proxy, clip_marker_proxy_max_height=120)
         builder.cancel()
         builder.run()
-        assert builder.done
+        assert builder.clip_marker_build_finished
         assert not os.path.exists(proxy)
         assert [f for f in os.listdir(tmp_path) if ".part" in f] == []
 
     def test_builder_bad_source_reports_error(self, tmp_path):
         builder = PreviewProxyBuilder(str(tmp_path / "missing.mp4"), str(tmp_path / "p.avi"), 120)
         builder.run()
-        assert builder.done and builder.error
+        assert builder.clip_marker_build_finished and builder.clip_marker_build_error_message

@@ -50,14 +50,33 @@ class TestModuleMetadata:
     def test_has_docstring(self):
         assert mod.__doc__ is not None
 
-    def test_docstring_title(self):
-        assert 'IMAGE REVIEW AND RANK' in mod.__doc__
+    def test_frontmatter_nameshort_present(self):
+        assert 'NAMESHORT:: Image Rank' in mod.__doc__
+
+    def test_frontmatter_namelong_present(self):
+        assert 'NAMELONG:: Image Review and Rank' in mod.__doc__
+
+    def test_frontmatter_descriptions_present(self):
+        assert 'DESCRIPTIONSHORT::' in mod.__doc__
+        assert 'DESCRIPTIONLONG::' in mod.__doc__
 
     def test_version_present(self):
         assert 'VERSION::' in mod.__doc__
 
     def test_status_present(self):
-        assert 'STATUS::working' in mod.__doc__
+        assert 'STATUS:: working' in mod.__doc__
+
+    def test_region_markers_present(self):
+        for region_name in [
+            'DOCS', 'IMPORT', 'CONST', 'RANK', 'CONFIG', 'INPUT',
+            'FILES', 'RENDER', 'TILED', 'MAIN'
+        ]:
+            assert f'#region {region_name}' in _FILE_SOURCE
+
+    def test_legacy_section_dividers_removed(self):
+        assert '#//' not in _FILE_SOURCE
+        assert '# ===' not in _FILE_SOURCE
+        assert '# ---' not in _FILE_SOURCE
 
     def test_no_comment_header_as_docstring(self):
         """The old #// comment header should not be the first line."""
@@ -112,16 +131,16 @@ class TestAttributeInit:
         self.init_source = '\n'.join(init_lines)
 
     def test_tiling_mode_in_init(self):
-        assert 'tiling_mode' in self.init_source
+        assert 'single_review_tiling_mode_enabled' in self.init_source
 
     def test_image_index_in_init(self):
-        assert 'image_index' in self.init_source
+        assert 'single_review_current_image_index' in self.init_source
 
     def test_folder_path_in_init(self):
-        assert 'folder_path' in self.init_source
+        assert 'single_review_image_folder_path' in self.init_source
 
     def test_images_in_init(self):
-        assert 'images' in self.init_source
+        assert 'single_review_image_file_names' in self.init_source
 
 
 # ==================== show_image deduplication ====================
@@ -162,6 +181,16 @@ class TestShowImageDedup:
 # ==================== .webp/.bmp support ====================
 
 class TestExtendedFormats:
+    def test_constant_contains_all_formats(self):
+        for image_extension in ['.jpg', '.jpeg', '.png', '.bmp', '.webp']:
+            assert image_extension in mod.IMAGE_REVIEW_RANK_VALID_IMAGE_EXTENSIONS
+
+    def test_constant_is_tuple(self):
+        assert isinstance(mod.IMAGE_REVIEW_RANK_VALID_IMAGE_EXTENSIONS, tuple)
+
+    def test_loader_uses_constant(self):
+        assert _FILE_SOURCE.count('IMAGE_REVIEW_RANK_VALID_IMAGE_EXTENSIONS') >= 2
+
     def test_filter_webp(self):
         result = filter_images(["texture.webp", "photo.jpg"])
         assert "texture.webp" in result

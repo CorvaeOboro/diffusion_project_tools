@@ -1,279 +1,230 @@
 """
-Expanded tests for image_text_prompt_tools.py:
-- Module metadata (docstring, VERSION, STATUS)
-- Dead code removal (Qt, defaultdict, _write_error_log)
-- Placeholder functions (balance_text_prompt, simplify_prompt, CONVERT_jpg_to_png, _handle_jpg_metadata)
-- parse_parameters edge cases
-- reconstruct_parameters edge cases
-- Constants with TODO annotations
+Expanded tests for image_text_prompt_tools.py - extraction against the real
+civitai jpg fixtures (copies of the two reference downloads) and UI-independent
+MainWindow behavior via a real offscreen QApplication.
 """
 import os
 import sys
-import re
+
 import pytest
 
+TOOL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if TOOL_DIR not in sys.path:
+    sys.path.insert(0, TOOL_DIR)
 
-from unittest.mock import MagicMock
+import image_text_prompt_tools as prompt_tools_module  # noqa: E402
 
-# Mock PyQt5, PIL, pyperclip, qdarkstyle before import
-for mod_name in [
-    'PyQt5', 'PyQt5.QtWidgets', 'PyQt5.QtGui', 'PyQt5.QtCore',
-    'PIL', 'PIL.Image', 'PIL.PngImagePlugin',
-    'pyperclip', 'qdarkstyle',
-]:
-    sys.modules.setdefault(mod_name, MagicMock())
+FIXTURES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+DOOM_FIXTURE_PATH = os.path.join(FIXTURES_DIR, "RS7RA8WHAFF9CXYGJYNDW59WF0.jpg")
+FLESK_FIXTURE_PATH = os.path.join(FIXTURES_DIR, "54HG1PNXZNBEM5XYMAKHKDVMB0 (1).jpg")
 
-import image_text_prompt_tools as mod
-
-# Read file source for structural inspection
-_SOURCE_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'image_text_prompt_tools.py')
-with open(_SOURCE_PATH, 'r', encoding='utf-8') as _f:
-    _FILE_SOURCE = _f.read()
-
-# Re-implement pure-logic methods for testing (MainWindow is mocked)
-def parse_parameters(parameters_str):
-    parameters_str = parameters_str.replace('\x00', '')
-    prompt_match = re.search(r'^(.*?)(?=\nNegative prompt:|$)', parameters_str, re.DOTALL)
-    prompt = prompt_match.group(1).strip() if prompt_match else parameters_str.strip()
-    negative_prompt_match = re.search(r'Negative prompt:\s*(.*?)(?=\n[A-Za-z ]+:|$)', parameters_str, re.DOTALL)
-    negative_prompt = negative_prompt_match.group(1).strip() if negative_prompt_match else ''
-    lora_hashes_match = re.search(r'Lora hashes:\s*(.*?)(?=\n[A-Za-z ]+:|$)', parameters_str, re.DOTALL)
-    lora_hashes = lora_hashes_match.group(1).strip() if lora_hashes_match else ''
-    ti_hashes_match = re.search(r'TI hashes:\s*(.*?)(?=\n[A-Za-z ]+:|$)', parameters_str, re.DOTALL)
-    ti_hashes = ti_hashes_match.group(1).strip() if ti_hashes_match else ''
-    return prompt, negative_prompt, lora_hashes, ti_hashes
-
-def reconstruct_parameters(parameters_str, new_prompt, new_negative_prompt, new_lora_hashes, new_ti_hashes):
-    parameters_str = parameters_str.replace('\x00', '')
-    if 'Negative prompt:' in parameters_str:
-        parameters_str = re.sub(r'^(.*?)(?=\nNegative prompt:)', f'{new_prompt}', parameters_str, flags=re.DOTALL)
-    else:
-        parameters_str = re.sub(r'^(.*?)(?=\n[A-Za-z ]+:|$)', f'{new_prompt}', parameters_str, flags=re.DOTALL)
-    if 'Negative prompt:' in parameters_str:
-        parameters_str = re.sub(r'(Negative prompt:\s*)(.*?)(?=\n[A-Za-z ]+:|$)', f'\\1{new_negative_prompt}', parameters_str, flags=re.DOTALL)
-    else:
-        parameters_str += f'\nNegative prompt: {new_negative_prompt}'
-    if 'Lora hashes:' in parameters_str:
-        parameters_str = re.sub(r'(Lora hashes:\s*)(.*?)(?=\n[A-Za-z ]+:|$)', f'\\1{new_lora_hashes}', parameters_str, flags=re.DOTALL)
-    else:
-        parameters_str += f'\nLora hashes: {new_lora_hashes}'
-    if 'TI hashes:' in parameters_str:
-        parameters_str = re.sub(r'(TI hashes:\s*)(.*?)(?=\n[A-Za-z ]+:|$)', f'\\1{new_ti_hashes}', parameters_str, flags=re.DOTALL)
-    else:
-        parameters_str += f'\nTI hashes: {new_ti_hashes}'
-    return parameters_str
+# fragments of the civitai gallery-page prompt for images/152457887 (user-verified)
+WEBPAGE_PROMPT_FRAGMENTS = [
+    "greatest deception in history",
+    "throne room in Castle Doom",
+    "crisp linework",
+    "sh1nstyl3",
+]
 
 
-# ==================== Module Metadata ====================
+# ==================== real civitai fixture extraction ====================
 
-class TestModuleMetadata:
-    def test_has_docstring(self):
-        assert mod.__doc__ is not None
-
-    def test_docstring_title(self):
-        assert 'IMAGE TEXT PROMPT TOOLS' in mod.__doc__
-
-    def test_version_present(self):
-        assert 'VERSION::' in mod.__doc__
-
-    def test_status_present(self):
-        assert 'STATUS::wip' in mod.__doc__
-
-    def test_no_comment_header_first_line(self):
-        first_line = _FILE_SOURCE.split('\n')[0]
-        assert not first_line.startswith('#'), "First line should be docstring, not # comment"
+def test_fixture_files_exist():
+    assert os.path.isfile(DOOM_FIXTURE_PATH), "copy ref jpgs into tests/fixtures"
+    assert os.path.isfile(FLESK_FIXTURE_PATH), "copy ref jpgs into tests/fixtures"
 
 
-# ==================== Dead Code Removal ====================
-
-class TestDeadCodeRemoval:
-    def test_no_unused_Qt_import(self):
-        """Qt should not be imported (was unused)."""
-        import_lines = [l for l in _FILE_SOURCE.split('\n') if 'import' in l and 'Qt' in l]
-        for line in import_lines:
-            # Should not have bare Qt import (QtWidgets/QtGui/QtCore are fine)
-            if 'from PyQt5.QtCore import' in line:
-                assert 'Qt' not in line.split('import')[1].split(','), \
-                    "Qt should be removed from QtCore imports"
-
-    def test_no_unused_defaultdict_import(self):
-        """defaultdict should not be imported (was unused)."""
-        for line in _FILE_SOURCE.split('\n'):
-            assert 'defaultdict' not in line or line.strip().startswith('#')
-
-    def test_no_write_error_log_method(self):
-        """_write_error_log should be removed (dead code)."""
-        assert 'def _write_error_log' not in _FILE_SOURCE
-
-    def test_no_QtCore_import_line(self):
-        """The entire QtCore import line should be gone (Qt was the only import from it)."""
-        for line in _FILE_SOURCE.split('\n'):
-            if line.strip().startswith('from PyQt5.QtCore import'):
-                pytest.fail("QtCore import line should be removed since Qt was the only import")
+def test_extract_doom_fixture_full_prompt():
+    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+    assert extracted["source"] == "jpeg-exif-civitai"
+    assert len(extracted["prompt"]) > 2900, "prompt must not be truncated"
+    for fragment in WEBPAGE_PROMPT_FRAGMENTS:
+        assert fragment in extracted["prompt"], f"missing webpage fragment {fragment!r}"
 
 
-# ==================== Placeholder Functions ====================
-
-class TestPlaceholderFunctions:
-    def test_balance_text_prompt_exists(self):
-        assert 'def balance_text_prompt' in _FILE_SOURCE
-
-    def test_balance_text_prompt_is_placeholder(self):
-        """balance_text_prompt should return input unchanged (placeholder)."""
-        lines = _FILE_SOURCE.split('\n')
-        in_method = False
-        method_lines = []
-        for line in lines:
-            if 'def balance_text_prompt' in line:
-                in_method = True
-            if in_method:
-                method_lines.append(line)
-                if line.strip().startswith('def ') and 'balance_text_prompt' not in line:
-                    break
-        method_src = '\n'.join(method_lines)
-        assert 'return input_text' in method_src
-
-    def test_simplify_prompt_exists(self):
-        assert 'def simplify_prompt' in _FILE_SOURCE
-
-    def test_simplify_prompt_is_placeholder(self):
-        """simplify_prompt should return input unchanged (placeholder)."""
-        lines = _FILE_SOURCE.split('\n')
-        in_method = False
-        method_lines = []
-        for line in lines:
-            if 'def simplify_prompt' in line:
-                in_method = True
-            if in_method:
-                method_lines.append(line)
-                if line.strip().startswith('def ') and 'simplify_prompt' not in line:
-                    break
-        method_src = '\n'.join(method_lines)
-        assert 'return input_text' in method_src
-
-    def test_convert_jpg_to_png_exists(self):
-        assert 'def CONVERT_jpg_to_png' in _FILE_SOURCE
-
-    def test_handle_jpg_metadata_exists(self):
-        assert 'def _handle_jpg_metadata' in _FILE_SOURCE
+def test_extract_doom_fixture_civitai_json():
+    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+    civitai_metadata = extracted["civitai_metadata"]
+    assert civitai_metadata is not None
+    assert civitai_metadata["seed"] == 1816289435
+    assert civitai_metadata["steps"] == 15
+    assert "DOOM UNMASKED" in civitai_metadata["prompt"]
 
 
-# ==================== Constants ====================
-
-class TestConstants:
-    def test_error_log_file(self):
-        assert mod.ERROR_LOG_FILE == "image_text_prompt_tools_error_log.txt"
-
-    def test_rounding_decimal_place(self):
-        assert mod.ROUNDING_DECIMAL_PLACE == 2
-
-    def test_replace_underscores(self):
-        assert mod.REPLACE_UNDERSCORES is True
-
-    def test_config_vars_have_todo(self):
-        """Unused config vars should have TODO comments."""
-        for line in _FILE_SOURCE.split('\n'):
-            if 'ROUNDING_DECIMAL_PLACE' in line and '=' in line:
-                assert 'TODO' in line
-            if 'REPLACE_UNDERSCORES' in line and '=' in line:
-                assert 'TODO' in line
+def test_extract_flesk_fixture():
+    extracted = prompt_tools_module.extract_image_generation_data(FLESK_FIXTURE_PATH)
+    assert extracted["source"] == "jpeg-exif-civitai"
+    assert extracted["prompt"].startswith("F L E S K")
+    assert extracted["civitai_metadata"]["seed"] == 2082393239
 
 
-# ==================== parse_parameters edge cases ====================
-
-class TestParseParametersExpanded:
-    def test_whitespace_only(self):
-        prompt, neg, lora, ti = parse_parameters("   ")
-        assert prompt == ""
-        assert neg == ""
-
-    def test_negative_prompt_with_commas(self):
-        params = "good prompt\nNegative prompt: bad, ugly, worst"
-        prompt, neg, lora, ti = parse_parameters(params)
-        assert "bad" in neg
-        assert "ugly" in neg
-        assert "worst" in neg
-
-    def test_all_fields_present(self):
-        params = (
-            "masterpiece\n"
-            "Negative prompt: bad\n"
-            "Steps: 20\n"
-            "Lora hashes: \"m1: abc\"\n"
-            "TI hashes: \"e1: def\""
-        )
-        prompt, neg, lora, ti = parse_parameters(params)
-        assert prompt == "masterpiece"
-        assert neg == "bad"
-        assert "abc" in lora
-        assert "def" in ti
-
-    def test_only_lora_and_ti(self):
-        """Without Negative prompt, the prompt regex captures up to end of string.
-        This is a known limitation - Lora/TI are still extracted correctly."""
-        params = "prompt\nLora hashes: lora1\nTI hashes: ti1"
-        prompt, neg, lora, ti = parse_parameters(params)
-        assert "prompt" in prompt
-        assert lora == "lora1"
-        assert ti == "ti1"
-
-    def test_multiple_null_chars(self):
-        params = "\x00\x00prompt\x00\nNegative prompt: \x00neg\x00"
-        prompt, neg, lora, ti = parse_parameters(params)
-        assert "\x00" not in prompt
-        assert "\x00" not in neg
-
-    def test_preserves_prompt_commas(self):
-        params = "a, b, c, d"
-        prompt, neg, lora, ti = parse_parameters(params)
-        assert prompt == "a, b, c, d"
+def test_extract_fixture_named_resources():
+    """the 'Civitai resources' array carries real model names/versions/weights -
+    the metadata json's own resources only have anonymous modelVersionIds."""
+    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+    resources_list = extracted["civitai_resources"]
+    assert len(resources_list) == 4
+    resource_types = [resource_entry["type"] for resource_entry in resources_list]
+    assert "checkpoint" in resource_types
+    lora_entries = [r for r in resources_list if r["type"] == "lora"]
+    assert len(lora_entries) == 3
+    assert all("modelName" in r and r["modelName"] for r in resources_list)
+    assert any(r.get("weight") == 1.5 for r in lora_entries)
 
 
-# ==================== reconstruct_parameters edge cases ====================
+def test_extract_fixture_params_tail():
+    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+    assert extracted["params_tail"].startswith("Steps: 15")
+    assert "Sampler: euler" in extracted["params_tail"]
 
-class TestReconstructParametersExpanded:
-    def test_empty_new_values(self):
-        original = "prompt\nNegative prompt: neg\nLora hashes: lora\nTI hashes: ti"
-        result = reconstruct_parameters(original, "", "", "", "")
-        assert "Negative prompt:" in result
-        assert "Lora hashes:" in result
-        assert "TI hashes:" in result
 
-    def test_special_characters_in_prompt(self):
-        original = "old\nNegative prompt: old_neg"
-        result = reconstruct_parameters(
-            original, "new (prompt:1.5), [brackets]", "neg (test:0.8)", "", ""
-        )
-        assert "(prompt:1.5)" in result
-        assert "[brackets]" in result
+def test_extract_fixture_raw_text_is_plaintext():
+    """the utf-16be decode must produce clean text - no null bytes or garbage prefix"""
+    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+    assert "\x00" not in extracted["raw_text"]
+    assert extracted["raw_text"].lstrip().startswith("DOOM UNMASKED")
 
-    def test_preserves_steps_field(self):
-        original = "prompt\nNegative prompt: neg\nSteps: 20\nLora hashes: lora\nTI hashes: ti"
-        result = reconstruct_parameters(original, "new_p", "new_n", "new_l", "new_t")
-        assert "Steps: 20" in result
 
-    def test_only_prompt_no_other_fields(self):
-        result = reconstruct_parameters("only prompt", "new", "neg", "lora", "ti")
-        assert "new" in result
-        assert "Negative prompt:" in result
-        assert "Lora hashes:" in result
-        assert "TI hashes:" in result
+# ==================== convert pipeline round-trip ====================
 
-    def test_double_roundtrip(self):
-        """Parse -> reconstruct -> parse should be idempotent."""
-        original = (
-            "masterpiece, 1girl\n"
-            "Negative prompt: bad hands\n"
-            "Steps: 20\n"
-            "Lora hashes: \"model: abc\"\n"
-            "TI hashes: \"embed: def\""
-        )
-        p1, n1, l1, t1 = parse_parameters(original)
-        r1 = reconstruct_parameters(original, p1, n1, l1, t1)
-        p2, n2, l2, t2 = parse_parameters(r1)
-        r2 = reconstruct_parameters(r1, p2, n2, l2, t2)
-        p3, n3, l3, t3 = parse_parameters(r2)
-        assert p1 == p2 == p3
-        assert n1 == n2 == n3
-        assert l1 == l2 == l3
-        assert t1 == t2 == t3
+def test_convert_roundtrip_png_carrying_parameters(tmp_path):
+    """simulate what CONVERT does: build a1111 text from extracted civitai data,
+    write it into a png, extract it back - the data must survive the bridge."""
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+
+    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+    composed_parameters = prompt_tools_module.build_a1111_parameters_text(
+        extracted["prompt"], extracted["negative_prompt"], extracted["params_tail"]
+    )
+    converted_png_path = tmp_path / "converted.png"
+    bridge_image = Image.new("RGB", (16, 16), (10, 20, 30))
+    png_metadata = PngInfo()
+    png_metadata.add_text("parameters", composed_parameters)
+    bridge_image.save(str(converted_png_path), "PNG", pnginfo=png_metadata)
+
+    reextracted = prompt_tools_module.extract_image_generation_data(str(converted_png_path))
+    assert reextracted["source"] == "png-parameters"
+    for fragment in WEBPAGE_PROMPT_FRAGMENTS:
+        assert fragment in reextracted["prompt"]
+    assert "Steps: 15" in reextracted["raw_text"]
+
+
+# ==================== UI-independent MainWindow logic ====================
+
+@pytest.fixture(scope="module")
+def qt_application():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt5.QtWidgets import QApplication
+
+    application = QApplication.instance() or QApplication([])
+    yield application
+
+
+@pytest.fixture
+def main_window(qt_application):
+    window = prompt_tools_module.MainWindow()
+    yield window
+    window.close()
+    window.deleteLater()
+
+
+def test_window_loads_civitai_jpg_and_fills_fields(main_window):
+    main_window.load_image_file(DOOM_FIXTURE_PATH)
+    assert main_window.extracted_generation_data["source"] == "jpeg-exif-civitai"
+    prompt_in_edit_area = main_window.prompt_edit_textbox.toPlainText()
+    assert "DOOM UNMASKED" in prompt_in_edit_area
+    assert "civitai" in main_window.metadata_source_label.text()
+
+
+def test_window_copy_to_area_no_leading_comma(main_window):
+    """original bug: COPY TO AREA always joined with ' , ' producing a leading
+    comma when the work area was empty."""
+    main_window.prompt_edit_textbox.setPlainText("")
+    main_window.extracted_generation_data = prompt_tools_module.extract_image_generation_data(
+        DOOM_FIXTURE_PATH
+    )
+    main_window.copy_extracted_into_work_area()
+    combined_text = main_window.prompt_edit_textbox.toPlainText()
+    assert not combined_text.startswith(",")
+    assert not combined_text.startswith(" ,")
+
+
+def test_window_copy_to_area_appends(main_window):
+    main_window.prompt_edit_textbox.setPlainText("existing segment")
+    main_window.extracted_generation_data = prompt_tools_module.extract_image_generation_data(
+        DOOM_FIXTURE_PATH
+    )
+    main_window.copy_extracted_into_work_area()
+    combined_text = main_window.prompt_edit_textbox.toPlainText()
+    assert combined_text.startswith("existing segment")
+    assert "DOOM UNMASKED" in combined_text
+
+
+def test_window_simplify_button_flow(main_window):
+    main_window.prompt_edit_textbox.setPlainText("(cat:1.3), (dog), cat")
+    main_window.run_simplify_operation()
+    assert main_window.prompt_output_textbox.toPlainText() == "cat, dog, cat"
+
+
+def test_window_balance_button_flow(main_window):
+    main_window.prompt_edit_textbox.setPlainText("(cat:1.3), dog, cat")
+    main_window.run_balance_operation()
+    output_text = main_window.prompt_output_textbox.toPlainText()
+    assert output_text.count("cat") == 1
+
+
+def test_window_second_load_refreshes_work_area(main_window):
+    """dragging a new image must REPLACE the work areas - users expect drag-drop
+    to show the new image, not silently keep the old image's prompts (the exact
+    bug reported: 'kept the older in the lower area, like its compounding').
+    COPY TO AREA is the explicit combine mechanism."""
+    doom_path = DOOM_FIXTURE_PATH
+    flesk_path = FLESK_FIXTURE_PATH
+    main_window.load_image_file(flesk_path)
+    assert "F L E S K" in main_window.prompt_edit_textbox.toPlainText()
+    main_window.load_image_file(doom_path)
+    refreshed_text = main_window.prompt_edit_textbox.toPlainText()
+    assert "DOOM UNMASKED" in refreshed_text
+    assert "F L E S K" not in refreshed_text
+
+
+def test_window_load_image_without_metadata_clears_fields(main_window, tmp_path):
+    """dragging a metadata-less image after a civitai one must clear the areas,
+    not leave the previous image's prompts looking like they belong to it"""
+    from PIL import Image
+
+    main_window.load_image_file(DOOM_FIXTURE_PATH)
+    assert main_window.prompt_edit_textbox.toPlainText().strip()
+
+    plain_png_path = tmp_path / "plain.png"
+    Image.new("RGB", (16, 16)).save(str(plain_png_path), "PNG")
+    main_window.load_image_file(str(plain_png_path))
+    assert main_window.prompt_edit_textbox.toPlainText() == ""
+    assert main_window.negative_edit_textbox.toPlainText() == ""
+
+
+def test_window_save_metadata_writes_edited_copy(main_window, tmp_path):
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+
+    source_png_path = tmp_path / "source.png"
+    source_image = Image.new("RGB", (16, 16))
+    png_metadata = PngInfo()
+    png_metadata.add_text(
+        "parameters", "original prompt\nNegative prompt: original neg\nSteps: 20"
+    )
+    source_image.save(str(source_png_path), "PNG", pnginfo=png_metadata)
+
+    main_window.load_image_file(str(source_png_path))
+    main_window.prompt_edit_textbox.setPlainText("EDITED PROMPT")
+    main_window.save_edited_metadata_to_png_copy()
+
+    edited_copy_path = str(tmp_path / "source_edited.png")
+    assert os.path.isfile(edited_copy_path)
+    reextracted = prompt_tools_module.extract_image_generation_data(edited_copy_path)
+    assert reextracted["prompt"] == "EDITED PROMPT"
+    assert "original neg" in reextracted["negative_prompt"]
+    # original file untouched
+    original_check = prompt_tools_module.extract_image_generation_data(str(source_png_path))
+    assert original_check["prompt"] == "original prompt"

@@ -3,13 +3,11 @@ Tests for speech matching and action execution logic in voice_action_organizer.p
 - process_recognized_speech
 - execute_action
 """
-import os
 import sys
-import json
 import pytest
 
 
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import MagicMock, patch
 
 # Mock all Windows/audio/speech dependencies
 MOCK_MODULES = {
@@ -48,7 +46,7 @@ class TestProcessRecognizedSpeech:
         # Set up Levenshtein to return 1.0 for exact match
         sys.modules['Levenshtein'].ratio = lambda a, b: 1.0 if a == b else 0.0
 
-        mod.actions = [
+        mod.voice_organizer_actions = [
             {'name': 'Test_Action', 'phonetic_words': ['hello'],
              'enabled': True, 'press_hotkey': False, 'hotkey': '',
              'is_folder_command': False, 'path_start': '', 'path_end': '',
@@ -64,7 +62,7 @@ class TestProcessRecognizedSpeech:
         mod = _import_module()
         sys.modules['Levenshtein'].ratio = lambda a, b: 0.0
 
-        mod.actions = [
+        mod.voice_organizer_actions = [
             {'name': 'Test_Action', 'phonetic_words': ['hello'],
              'enabled': True, 'press_hotkey': False, 'hotkey': '',
              'is_folder_command': False, 'path_start': '', 'path_end': '',
@@ -79,7 +77,7 @@ class TestProcessRecognizedSpeech:
         mod = _import_module()
         sys.modules['Levenshtein'].ratio = lambda a, b: 1.0 if a == b else 0.0
 
-        mod.actions = [
+        mod.voice_organizer_actions = [
             {'name': 'Disabled', 'phonetic_words': ['hello'],
              'enabled': False, 'press_hotkey': False, 'hotkey': '',
              'is_folder_command': False, 'path_start': '', 'path_end': '',
@@ -94,9 +92,9 @@ class TestProcessRecognizedSpeech:
         mod = _import_module()
         # Similarity just below threshold
         sys.modules['Levenshtein'].ratio = lambda a, b: 0.5
-        mod.MATCH_THRESHOLD = 0.7
+        mod.VOICE_ORGANIZER_MATCH_THRESHOLD = 0.7
 
-        mod.actions = [
+        mod.voice_organizer_actions = [
             {'name': 'Low_Match', 'phonetic_words': ['hello'],
              'enabled': True, 'press_hotkey': False, 'hotkey': '',
              'is_folder_command': False, 'path_start': '', 'path_end': '',
@@ -110,9 +108,9 @@ class TestProcessRecognizedSpeech:
     def test_above_threshold_triggers(self):
         mod = _import_module()
         sys.modules['Levenshtein'].ratio = lambda a, b: 0.85
-        mod.MATCH_THRESHOLD = 0.7
+        mod.VOICE_ORGANIZER_MATCH_THRESHOLD = 0.7
 
-        mod.actions = [
+        mod.voice_organizer_actions = [
             {'name': 'Close_Match', 'phonetic_words': ['hello'],
              'enabled': True, 'press_hotkey': False, 'hotkey': '',
              'is_folder_command': False, 'path_start': '', 'path_end': '',
@@ -127,7 +125,7 @@ class TestProcessRecognizedSpeech:
         mod = _import_module()
         sys.modules['Levenshtein'].ratio = lambda a, b: 1.0 if a == b else 0.0
 
-        mod.actions = [
+        mod.voice_organizer_actions = [
             {'name': 'First', 'phonetic_words': ['test'],
              'enabled': True, 'press_hotkey': False, 'hotkey': '',
              'is_folder_command': False, 'path_start': '', 'path_end': '',
@@ -147,7 +145,7 @@ class TestProcessRecognizedSpeech:
         mod = _import_module()
         sys.modules['Levenshtein'].ratio = lambda a, b: 1.0 if a == b else 0.0
 
-        mod.actions = [
+        mod.voice_organizer_actions = [
             {'name': 'Multi', 'phonetic_words': ['alpha', 'bravo', 'charlie'],
              'enabled': True, 'press_hotkey': False, 'hotkey': '',
              'is_folder_command': False, 'path_start': '', 'path_end': '',
@@ -160,7 +158,7 @@ class TestProcessRecognizedSpeech:
 
     def test_empty_actions_list(self):
         mod = _import_module()
-        mod.actions = []
+        mod.voice_organizer_actions = []
         with patch.object(mod, 'execute_action') as mock_exec:
             mod.process_recognized_speech("hello")
             mock_exec.assert_not_called()
@@ -177,7 +175,7 @@ class TestExecuteAction:
             'backup': False
         }
         with patch.object(mod, 'organize_file_into_folder') as mock_org, \
-             patch.object(mod, 'move_file') as mock_move:
+             patch.object(mod, 'move_file'):
             mod.execute_action(action)
             sys.modules['pyautogui'].hotkey.assert_called_with('ctrl', 'S')
             mock_org.assert_not_called()
@@ -219,7 +217,7 @@ class TestExecuteAction:
             mod.execute_action(action)
             mock_move.assert_called_once_with(
                 'C:\\start', 'end', True,
-                action_name='MoveTest', action_obj=action
+                triggered_action_name='MoveTest', voice_action_data=action
             )
 
     def test_empty_hotkey_string_not_pressed(self):

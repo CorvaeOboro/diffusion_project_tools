@@ -1,18 +1,17 @@
 """
 Expanded tests for VIDEO_image_sequence_to_webp.py:
 - Module metadata (VERSION, STATUS)
-- natural_key edge cases
+- natural_sort_key edge cases
 - list_images_in_folder edge cases
 - BuildWebPWorker init clamping
 - BuildWebPWorker._build_webp empty guard
-- WorkerSignals existence
+- WebPBuildWorkerSignals existence
 """
 import os
 import sys
-import pytest
 
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 # Mock PyQt5 and imageio before import
 for mod_name in [
@@ -23,11 +22,10 @@ for mod_name in [
 
 import VIDEO_image_sequence_to_webp as mod
 from VIDEO_image_sequence_to_webp import (
-    natural_key,
+    natural_sort_key,
     list_images_in_folder,
-    VALID_IMG_EXT,
+    WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS,
     BuildWebPWorker,
-    WorkerSignals,
 )
 
 
@@ -38,7 +36,7 @@ class TestModuleMetadata:
         assert 'VERSION::' in mod.__doc__
 
     def test_version_value(self):
-        assert '20250913' in mod.__doc__
+        assert '20261212' in mod.__doc__
 
     def test_status_present(self):
         assert 'STATUS::' in mod.__doc__
@@ -52,39 +50,39 @@ class TestModuleMetadata:
         assert 're' in dir(mod) or hasattr(mod, 're') or re_mod is not None
 
 
-# ==================== natural_key edge cases ====================
+# ==================== natural_sort_key edge cases ====================
 
 class TestNaturalKeyExpanded:
     def test_empty_string(self):
-        result = natural_key("")
+        result = natural_sort_key("")
         assert result == [""]
 
     def test_leading_zeros(self):
         """Leading zeros are parsed as integer, so '007' becomes 7."""
-        result = natural_key("img007")
+        result = natural_sort_key("img007")
         assert result == ["img", 7, ""]
 
     def test_multiple_numbers(self):
-        result = natural_key("a1b2c3")
+        result = natural_sort_key("a1b2c3")
         assert result == ["a", 1, "b", 2, "c", 3, ""]
 
     def test_case_insensitive(self):
-        """natural_key lowercases text parts."""
-        assert natural_key("ABC") == natural_key("abc")
+        """natural_sort_key lowercases text parts."""
+        assert natural_sort_key("ABC") == natural_sort_key("abc")
 
     def test_sort_stability_same_prefix(self):
         files = ["img_003.png", "img_001.png", "img_002.png"]
-        assert sorted(files, key=natural_key) == [
+        assert sorted(files, key=natural_sort_key) == [
             "img_001.png", "img_002.png", "img_003.png"
         ]
 
     def test_unicode_filename(self):
-        result = natural_key("画像10.png")
+        result = natural_sort_key("画像10.png")
         # Should handle unicode without crashing
         assert any(isinstance(x, int) for x in result)
 
     def test_consecutive_numbers(self):
-        result = natural_key("12abc34")
+        result = natural_sort_key("12abc34")
         assert result == ["", 12, "abc", 34, ""]
 
 
@@ -133,22 +131,22 @@ class TestListImagesInFolderExpanded:
         assert result[0].endswith("img.png")
 
 
-# ==================== VALID_IMG_EXT ====================
+# ==================== WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS ====================
 
 class TestValidImgExtExpanded:
     def test_contains_tif(self):
-        assert ".tif" in VALID_IMG_EXT
+        assert ".tif" in WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS
 
     def test_all_lowercase(self):
-        for ext in VALID_IMG_EXT:
+        for ext in WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS:
             assert ext == ext.lower()
 
     def test_all_start_with_dot(self):
-        for ext in VALID_IMG_EXT:
+        for ext in WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS:
             assert ext.startswith(".")
 
     def test_count(self):
-        assert len(VALID_IMG_EXT) == 7
+        assert len(WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS) == 7
 
 
 # ==================== BuildWebPWorker ====================
@@ -186,3 +184,92 @@ class TestBuildWebPWorkerClass:
 
     def test_class_exists(self):
         assert BuildWebPWorker is not None
+
+
+# ==================== frontmatter + region metadata ====================
+
+class TestModuleFrontmatterRegions:
+    @staticmethod
+    def _source():
+        with open(mod.__file__, encoding="utf-8") as source_file_handle:
+            return source_file_handle.read()
+
+    def test_frontmatter_fields_present(self):
+        source = self._source()
+        for field in ("VERSION::", "STATUS::", "DESCRIPTIONSHORT::",
+                      "DESCRIPTIONLONG::", "NAMESHORT::", "NAMELONG::"):
+            assert field in source, f"missing frontmatter field {field}"
+
+    def test_status_working_spaced_format(self):
+        source = self._source()
+        assert "STATUS:: working" in source
+
+    def test_required_regions_present(self):
+        source = self._source()
+        for region in ("DOCS", "CONFIG", "IMGUTIL", "WORKER", "FRAMLIST", "GUI",
+                       "THEME", "DROPS", "ACTIONS", "SLOTS", "ANIM", "HELPERS", "MAIN"):
+            assert f"#region {region}" in source, f"missing region {region}"
+
+    def test_regions_balanced_and_short(self):
+        import re
+        source = self._source()
+        opens = re.findall(r"#region (\w+)", source)
+        closes = re.findall(r"#endregion", source)
+        assert len(opens) == len(closes), f"{len(opens)} opens vs {len(closes)} closes"
+        for region_name in opens:
+            assert len(region_name) < 10, f"region {region_name} too long"
+            assert region_name.isupper(), f"region {region_name} not uppercase"
+
+    def test_no_legacy_section_dividers(self):
+        source = self._source()
+        assert "# -----" not in source
+        assert "#//" not in source
+
+    def test_contextual_constant_names(self):
+        source = self._source()
+        assert "WEBP_SEQUENCE_VALID_IMAGE_EXTENSIONS" in source
+        assert "WEBP_SEQUENCE_FRAME_THUMBNAIL_SIZE" in source
+        assert "WEBP_SEQUENCE_ANIMATED_PREVIEW_SIZE" in source
+
+    def test_contextual_variable_names(self):
+        source = self._source()
+        for expected_name in ("webp_converter_app", "sequence_image_paths",
+                              "webp_build_threadpool", "webp_build_progress_bar",
+                              "webp_status_label", "webp_dark_styles"):
+            assert expected_name in source, f"missing contextual name {expected_name}"
+
+    def test_stale_generic_names_removed(self):
+        import ast
+        tree = ast.parse(self._source())
+        assigned = set()
+        class NameCollector(ast.NodeVisitor):
+            def visit_Name(self, node):
+                if isinstance(node.ctx, ast.Store):
+                    assigned.add(node.id)
+                self.generic_visit(node)
+            def visit_arg(self, node):
+                assigned.add(node.arg)
+                self.generic_visit(node)
+        NameCollector().visit(tree)
+        for stale_name in ("app", "item", "row", "image_path", "folder_path",
+                           "status_message", "level", "error_message"):
+            assert stale_name not in assigned, f"stale name still present: {stale_name}"
+
+    def test_no_single_letter_assignments(self):
+        import ast
+        tree = ast.parse(self._source())
+        offenders = []
+        class NameCollector(ast.NodeVisitor):
+            def visit_Name(self, node):
+                if isinstance(node.ctx, ast.Store) and len(node.id) == 1 and node.id not in ("x", "y", "z", "_"):
+                    offenders.append(node.id)
+                self.generic_visit(node)
+        NameCollector().visit(tree)
+        assert not offenders, f"single-letter assignments: {offenders}"
+
+    def test_worker_signals_renamed(self):
+        source = self._source()
+        assert "webp_build_progress" in source
+        assert "webp_build_error" in source
+        assert "webp_build_finished" in source
+        assert "build_signals" in source

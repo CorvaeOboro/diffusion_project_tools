@@ -20,7 +20,7 @@ add a re view toggle to each pass , so for example we can flag poorly inpainted 
 for each scene that has static background , we could predict the highest unchanged pixel across frames ,
 
 STATUS::wip
-VERSION::20251002
+VERSION::20261211
 """
 
 import os

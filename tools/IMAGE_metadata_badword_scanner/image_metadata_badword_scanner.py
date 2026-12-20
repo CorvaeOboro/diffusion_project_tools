@@ -24,13 +24,27 @@ Batch Operations: =  The tool supports batch scanning and cleaning of folders, u
 Saving and Cleaning: = Cleaned JSON or images can be saved, with the option to overwrite or add a suffix, using the current state of the word lists.
 All word list management  while the UI provides an interactive and immediate way to manage and update these lists and review scan results.
 
-TODO: 
-long good words should protect against small bad word removal 
-
-VERSION::20251001
-STATUS::working
+VERSION:: 20261219
+STATUS:: working
+DESCRIPTIONSHORT:: Stable Diffusion metadata bad-word scanner and cleaner.
+DESCRIPTIONLONG:: Scans image metadata and JSON files for configurable bad, good, and unknown words. Provides interactive word-list management, single-file review, drag-and-drop scanning, batch scanning, metadata cleaning, backup creation, and cleaned JSON export through a PyQt UI.
+NAMESHORT:: Badword Scanner
+NAMELONG:: Image Metadata Badword Scanner
 """
-#//========================================================================================
+
+#region DOCS
+# Workflow: bad_words.txt and good_words.txt load on startup from the tool directory,
+# current working directory, or a user-selected file. Words added in the UI are saved
+# immediately and the active scan is refreshed.
+# Image and JSON scan results are grouped into bad, good, and unknown word columns.
+# Double-clicking unknown words moves them to the bad-word list; right-clicking unknown
+# words adds them to the good-word list. Double-clicking bad words moves them to good.
+# Batch scan reports files containing bad words. Batch clean creates image backups and
+# removes configured bad words from PNG text metadata or JSON string values.
+# TODO: long good words should protect against small bad word removal.
+#endregion
+
+#region IMPORT
 import sys
 import os
 import re
@@ -52,16 +66,18 @@ try:
     from sd_parsers import parse_image
 except ImportError:
     parse_image = None
+#endregion
 
+#region TYPES
 class WordListType(Enum):
     """Enumeration for different types of word lists."""
     BAD_WORDS = "bad"
     GOOD_WORDS = "good"
+#endregion
 
-#//========================================================================================
-
-def debug_print(msg): #33
-    print(f"[ImageMetadataScanner] {msg}")
+#region SCANNER
+def debug_print(badword_scan_debug_message): #33
+    print(f"[ImageMetadataScanner] {badword_scan_debug_message}")
 
 class ImageMetadataScanner:
     """
@@ -74,98 +90,100 @@ class ImageMetadataScanner:
     def set_bad_words(self, bad_words): #44
         self.bad_words = set(bad_words)
 
-    def extract_metadata_text(self, file_path): #47
-        debug_print(f"Opening file: {file_path}")
-        ext = os.path.splitext(file_path)[1].lower()
-        all_text = []
+    def extract_metadata_text(self, image_file_path): #47
+        debug_print(f"Opening file: {image_file_path}")
+        image_file_extension = os.path.splitext(image_file_path)[1].lower()
+        metadata_text_parts = []
         try:
             if parse_image:
                 debug_print("Trying sd-parsers parse_image...")
-                result = parse_image(file_path)
-                if result:
-                    for k, v in result.items():
-                        debug_print(f"sd-parsers: {k} -> {str(v)[:60]}...")
-                        all_text.append(f"[sd-parsers:{k}]: {v}")
-        except Exception as e:
-            debug_print(f"sd-parsers failed: {e}")
+                parsed_metadata_result = parse_image(image_file_path)
+                if parsed_metadata_result:
+                    for metadata_key, metadata_value in parsed_metadata_result.items():
+                        debug_print(f"sd-parsers: {metadata_key} -> {str(metadata_value)[:60]}...")
+                        metadata_text_parts.append(f"[sd-parsers:{metadata_key}]: {metadata_value}")
+        except Exception as metadata_read_error:
+            debug_print(f"sd-parsers failed: {metadata_read_error}")
         # Fallback: Pillow direct read
         try:
-            img = Image.open(file_path)
-            if ext == '.png':
+            metadata_image = Image.open(image_file_path)
+            if image_file_extension == '.png':
                 debug_print("Trying PNG text chunks...")
-                text_chunks = getattr(img, 'text', {})
-                for k, v in text_chunks.items():
-                    debug_print(f"PNG text chunk: {k} -> {v[:60]}...")
-                    all_text.append(f"[{k}]: {v}")
-                for k, v in img.info.items():
-                    if k not in text_chunks:
-                        debug_print(f"PNG info field: {k} -> {str(v)[:60]}...")
-                        all_text.append(f"[info:{k}]: {v}")
-                exif = img.info.get('exif')
-                if exif:
+                png_text_chunks = getattr(metadata_image, 'text', {})
+                for metadata_key, metadata_value in png_text_chunks.items():
+                    debug_print(f"PNG text chunk: {metadata_key} -> {metadata_value[:60]}...")
+                    metadata_text_parts.append(f"[{metadata_key}]: {metadata_value}")
+                for metadata_key, metadata_value in metadata_image.info.items():
+                    if metadata_key not in png_text_chunks:
+                        debug_print(f"PNG info field: {metadata_key} -> {str(metadata_value)[:60]}...")
+                        metadata_text_parts.append(f"[info:{metadata_key}]: {metadata_value}")
+                image_exif_data = metadata_image.info.get('exif')
+                if image_exif_data:
                     debug_print("EXIF data found in PNG.")
-                    all_text.append(f"[EXIF]: {exif}")
-            elif ext in ['.jpg', '.jpeg', '.bmp']:
+                    metadata_text_parts.append(f"[EXIF]: {image_exif_data}")
+            elif image_file_extension in ['.jpg', '.jpeg', '.bmp']:
                 debug_print("Trying JPEG/BMP info...")
-                for k, v in img.info.items():
-                    debug_print(f"JPEG/BMP info field: {k} -> {str(v)[:60]}...")
-                    if isinstance(v, bytes):
+                for metadata_key, metadata_value in metadata_image.info.items():
+                    debug_print(f"JPEG/BMP info field: {metadata_key} -> {str(metadata_value)[:60]}...")
+                    if isinstance(metadata_value, bytes):
                         try:
-                            v = v.decode('utf-8', errors='ignore')
+                            metadata_value = metadata_value.decode('utf-8', errors='ignore')
                         except Exception:
                             pass
-                    all_text.append(f"[info:{k}]: {v}")
-                exif = img.info.get('exif')
-                if exif:
+                    metadata_text_parts.append(f"[info:{metadata_key}]: {metadata_value}")
+                image_exif_data = metadata_image.info.get('exif')
+                if image_exif_data:
                     debug_print("EXIF data found in JPEG/BMP.")
-                    all_text.append(f"[EXIF]: {exif}")
-            elif ext == '.webp':
+                    metadata_text_parts.append(f"[EXIF]: {image_exif_data}")
+            elif image_file_extension == '.webp':
                 debug_print("Trying WEBP info...")
-                for k, v in img.info.items():
-                    debug_print(f"WEBP info field: {k} -> {str(v)[:60]}...")
-                    if isinstance(v, bytes):
+                for metadata_key, metadata_value in metadata_image.info.items():
+                    debug_print(f"WEBP info field: {metadata_key} -> {str(metadata_value)[:60]}...")
+                    if isinstance(metadata_value, bytes):
                         try:
-                            v = v.decode('utf-8', errors='ignore')
+                            metadata_value = metadata_value.decode('utf-8', errors='ignore')
                         except Exception:
                             pass
-                    all_text.append(f"[info:{k}]: {v}")
-                xmp = img.info.get('xmp')
-                if xmp:
+                    metadata_text_parts.append(f"[info:{metadata_key}]: {metadata_value}")
+                webp_xmp_data = metadata_image.info.get('xmp')
+                if webp_xmp_data:
                     debug_print("XMP data found in WEBP.")
-                    if isinstance(xmp, bytes):
+                    if isinstance(webp_xmp_data, bytes):
                         try:
-                            xmp = xmp.decode('utf-8', errors='ignore')
+                            webp_xmp_data = webp_xmp_data.decode('utf-8', errors='ignore')
                         except Exception:
                             pass
-                    all_text.append(f"[XMP]: {xmp}")
-        except Exception as e:
-            debug_print(f"Pillow fallback failed: {e}")
-        if not all_text:
+                    metadata_text_parts.append(f"[XMP]: {webp_xmp_data}")
+        except Exception as metadata_read_error:
+            debug_print(f"Pillow fallback failed: {metadata_read_error}")
+        if not metadata_text_parts:
             debug_print("No metadata found.")
             return ''
-        return '\n'.join(all_text)
+        return '\n'.join(metadata_text_parts)
 
-    def find_badword_matches(self, text): #118
-        if not self.bad_words or not text:
+    def find_badword_matches(self, metadata_text): #118
+        if not self.bad_words or not metadata_text:
             return []
-        text_lower = text.lower()
-        matches = []
-        for word in self.bad_words:
-            if word in text_lower:
+        metadata_text_lowercase = metadata_text.lower()
+        badword_match_entries = []
+        for bad_word_entry in self.bad_words:
+            if bad_word_entry in metadata_text_lowercase:
                 # Find all occurrences and their positions
-                positions = []
-                start = 0
+                badword_match_positions = []
+                badword_search_start_index = 0
                 while True:
-                    idx = text_lower.find(word, start)
-                    if idx == -1:
+                    badword_match_index = metadata_text_lowercase.find(bad_word_entry, badword_search_start_index)
+                    if badword_match_index == -1:
                         break
-                    positions.append(idx)
-                    start = idx + 1
-                debug_print(f"Bad word '{word}' found {len(positions)} times at positions: {positions}")
-                matches.append((word, positions))
-        debug_print(f"Bad word matches: {[w for w, _ in matches]}")
-        return matches
+                    badword_match_positions.append(badword_match_index)
+                    badword_search_start_index = badword_match_index + 1
+                debug_print(f"Bad word '{bad_word_entry}' found {len(badword_match_positions)} times at positions: {badword_match_positions}")
+                badword_match_entries.append((bad_word_entry, badword_match_positions))
+        debug_print(f"Bad word matches: {[matched_bad_word for matched_bad_word, _ in badword_match_entries]}")
+        return badword_match_entries
+#endregion
 
+#region CORE
 class BadWordScannerCore:
     """
     High-level core logic for scanning and cleaning images and JSON files for bad/good/unknown words.
@@ -199,40 +217,40 @@ class BadWordScannerCore:
         else:
             raise ValueError(f"Unknown word list type: {word_list_type}")
     
-    def load_word_list_from_file(self, word_list_type: WordListType, file_path: Optional[str] = None) -> Tuple[Set[str], Optional[str]]:
+    def load_word_list_from_file(self, word_list_type: WordListType, word_list_file_path: Optional[str] = None) -> Tuple[Set[str], Optional[str]]:
         """
         Load words from a file for the specified word list type.
         Returns: (set of words, actual file path used)
         """
-        word_set, file_attr_name, default_filename = self._get_word_list_properties(word_list_type)
+        configured_word_set, word_list_file_attribute_name, default_word_list_filename = self._get_word_list_properties(word_list_type)
         
         # Determine search paths
-        paths = []
-        if file_path:
-            paths.append(file_path)
+        candidate_word_list_paths = []
+        if word_list_file_path:
+            candidate_word_list_paths.append(word_list_file_path)
         else:
-            script_dir = os.path.dirname(os.path.abspath(__file__))
-            paths.append(os.path.join(script_dir, default_filename))
-            paths.append(os.path.join(os.getcwd(), default_filename))
+            badword_scanner_script_dir = os.path.dirname(os.path.abspath(__file__))
+            candidate_word_list_paths.append(os.path.join(badword_scanner_script_dir, default_word_list_filename))
+            candidate_word_list_paths.append(os.path.join(os.getcwd(), default_word_list_filename))
         
         # Try to load from each path
-        for path in paths:
-            if os.path.isfile(path):
+        for candidate_word_list_path in candidate_word_list_paths:
+            if os.path.isfile(candidate_word_list_path):
                 try:
-                    with open(path, "r", encoding="utf-8") as f:
-                        words = set(line.strip().lower() for line in f if line.strip())
+                    with open(candidate_word_list_path, "r", encoding="utf-8") as word_list_file_handle:
+                        loaded_word_list_entries = set(word_list_line.strip().lower() for word_list_line in word_list_file_handle if word_list_line.strip())
                     
                     # Update the appropriate instance variables
                     if word_list_type == WordListType.BAD_WORDS:
-                        self.bad_words = words
-                        self.badword_file = path
+                        self.bad_words = loaded_word_list_entries
+                        self.badword_file = candidate_word_list_path
                     else:
-                        self.good_words = words
-                        self.goodword_file = path
+                        self.good_words = loaded_word_list_entries
+                        self.goodword_file = candidate_word_list_path
                     
-                    return words, path
-                except Exception as e:
-                    print(f"[Core] Error loading {word_list_type.value} words from {path}: {e}")
+                    return loaded_word_list_entries, candidate_word_list_path
+                except Exception as word_list_load_error:
+                    print(f"[Core] Error loading {word_list_type.value} words from {candidate_word_list_path}: {word_list_load_error}")
                     continue
         
         # No file found, reset to empty
@@ -245,160 +263,160 @@ class BadWordScannerCore:
         
         return set(), None
     
-    def add_word_to_list_file(self, word: str, word_list_type: WordListType) -> Tuple[bool, str]:
+    def add_word_to_list_file(self, word_list_entry: str, word_list_type: WordListType) -> Tuple[bool, str]:
         """
         Add a word to the specified word list file and update the in-memory set.
         Returns: (success, message)
         """
-        word = word.strip().lower()
-        if not word:
+        word_list_entry = word_list_entry.strip().lower()
+        if not word_list_entry:
             return False, "No word provided."
         
-        word_set, file_attr_name, default_filename = self._get_word_list_properties(word_list_type)
-        file_path = getattr(self, file_attr_name)
+        configured_word_set, word_list_file_attribute_name, default_word_list_filename = self._get_word_list_properties(word_list_type)
+        word_list_file_path = getattr(self, word_list_file_attribute_name)
         
         # Check if word already exists
-        if word in word_set:
-            return False, f"'{word}' is already in {word_list_type.value} word list."
+        if word_list_entry in configured_word_set:
+            return False, f"'{word_list_entry}' is already in {word_list_type.value} word list."
         
         # Ensure file path exists
-        if not file_path:
-            script_dir = os.path.dirname(os.path.abspath(__file__))
-            file_path = os.path.join(script_dir, default_filename)
-            setattr(self, file_attr_name, file_path)
+        if not word_list_file_path:
+            badword_scanner_script_dir = os.path.dirname(os.path.abspath(__file__))
+            word_list_file_path = os.path.join(badword_scanner_script_dir, default_word_list_filename)
+            setattr(self, word_list_file_attribute_name, word_list_file_path)
             
             # Create the file if it doesn't exist
-            if not os.path.isfile(file_path):
+            if not os.path.isfile(word_list_file_path):
                 try:
-                    with open(file_path, "w", encoding="utf-8") as f:
+                    with open(word_list_file_path, "w", encoding="utf-8") as word_list_file_handle:
                         pass
-                except Exception as e:
-                    return False, f"Failed to create {word_list_type.value} words file: {e}"
+                except Exception as word_list_write_error:
+                    return False, f"Failed to create {word_list_type.value} words file: {word_list_write_error}"
         
         # Add word to file
         try:
-            with open(file_path, "a", encoding="utf-8") as f:
-                f.write(word + "\n")
+            with open(word_list_file_path, "a", encoding="utf-8") as word_list_file_handle:
+                word_list_file_handle.write(word_list_entry + "\n")
             
             # Reload the word list to update in-memory set
-            self.load_word_list_from_file(word_list_type, file_path)
-            return True, f"Added '{word}' to {word_list_type.value} word list."
+            self.load_word_list_from_file(word_list_type, word_list_file_path)
+            return True, f"Added '{word_list_entry}' to {word_list_type.value} word list."
             
-        except Exception as e:
-            return False, f"Failed to add '{word}' to {word_list_type.value} words: {e}"
+        except Exception as word_list_write_error:
+            return False, f"Failed to add '{word_list_entry}' to {word_list_type.value} words: {word_list_write_error}"
     
-    def remove_word_from_list_file(self, word: str, word_list_type: WordListType) -> Tuple[bool, str]:
+    def remove_word_from_list_file(self, word_list_entry: str, word_list_type: WordListType) -> Tuple[bool, str]:
         """
         Remove a word from the specified word list file and update the in-memory set.
         Returns: (success, message)
         """
-        word = word.strip().lower()
-        if not word:
+        word_list_entry = word_list_entry.strip().lower()
+        if not word_list_entry:
             return False, "No word provided."
         
-        word_set, file_attr_name, default_filename = self._get_word_list_properties(word_list_type)
-        file_path = getattr(self, file_attr_name)
+        configured_word_set, word_list_file_attribute_name, default_word_list_filename = self._get_word_list_properties(word_list_type)
+        word_list_file_path = getattr(self, word_list_file_attribute_name)
         
-        if not file_path or not os.path.isfile(file_path):
+        if not word_list_file_path or not os.path.isfile(word_list_file_path):
             return False, f"No {word_list_type.value} word list file loaded."
         
         try:
             # Read all lines except the word to remove
-            with open(file_path, "r", encoding="utf-8") as f:
-                lines = [line.rstrip() for line in f if line.strip().lower() != word]
+            with open(word_list_file_path, "r", encoding="utf-8") as word_list_file_handle:
+                remaining_word_list_lines = [word_list_line.rstrip() for word_list_line in word_list_file_handle if word_list_line.strip().lower() != word_list_entry]
             
             # Write back the filtered lines
-            with open(file_path, "w", encoding="utf-8") as f:
-                for line in lines:
-                    f.write(line + "\n")
+            with open(word_list_file_path, "w", encoding="utf-8") as word_list_file_handle:
+                for word_list_line in remaining_word_list_lines:
+                    word_list_file_handle.write(word_list_line + "\n")
             
             # Reload the word list to update in-memory set
-            self.load_word_list_from_file(word_list_type, file_path)
-            return True, f"Removed '{word}' from {word_list_type.value} word list."
+            self.load_word_list_from_file(word_list_type, word_list_file_path)
+            return True, f"Removed '{word_list_entry}' from {word_list_type.value} word list."
             
-        except Exception as e:
-            return False, f"Failed to remove '{word}' from {word_list_type.value} words: {e}"
+        except Exception as word_list_write_error:
+            return False, f"Failed to remove '{word_list_entry}' from {word_list_type.value} words: {word_list_write_error}"
     
-    def move_word_between_lists(self, word: str, from_list: WordListType, to_list: WordListType) -> Tuple[bool, str]:
+    def move_word_between_lists(self, word_list_entry: str, source_word_list_type: WordListType, destination_word_list_type: WordListType) -> Tuple[bool, str]:
         """
         Move a word from one word list to another, updating both files.
         Returns: (success, message)
         """
         # Remove from source list
-        success_remove, msg_remove = self.remove_word_from_list_file(word, from_list)
-        if not success_remove:
-            return False, msg_remove
+        remove_operation_succeeded, remove_operation_status_message = self.remove_word_from_list_file(word_list_entry, source_word_list_type)
+        if not remove_operation_succeeded:
+            return False, remove_operation_status_message
         
         # Add to destination list
-        success_add, msg_add = self.add_word_to_list_file(word, to_list)
-        if success_add:
-            return True, f"Moved '{word}' from {from_list.value} to {to_list.value} word list."
+        add_operation_succeeded, add_operation_status_message = self.add_word_to_list_file(word_list_entry, destination_word_list_type)
+        if add_operation_succeeded:
+            return True, f"Moved '{word_list_entry}' from {source_word_list_type.value} to {destination_word_list_type.value} word list."
         else:
             # Try to restore to original list if adding failed
-            self.add_word_to_list_file(word, from_list)
-            return False, f"Failed to move '{word}': {msg_add}"
+            self.add_word_to_list_file(word_list_entry, source_word_list_type)
+            return False, f"Failed to move '{word_list_entry}': {add_operation_status_message}"
     
-    def scan_image(self, file_path):
+    def scan_image(self, image_file_path):
         """
         Scan an image file for metadata and find bad, good, and unknown words.
         Returns a dict with keys: metadata_text, badwords, goodwords, unknownwords.
         """
-        metadata_text = self.scanner.extract_metadata_text(file_path)
-        if not metadata_text:
+        extracted_metadata_text = self.scanner.extract_metadata_text(image_file_path)
+        if not extracted_metadata_text:
             return {'metadata_text': None, 'badwords': [], 'goodwords': [], 'unknownwords': []}
         # For unknown word calculation, replace newlines with spaces and underscores with spaces
-        cleaned_text = metadata_text.replace('\n', ' ').replace('_', ' ')
-        words_in_text = set(re.findall(r'\b\w+\b', cleaned_text.lower()))
-        badwords_found = set()
-        goodwords_found = set()
-        for word in self.bad_words:
-            if word in words_in_text:
-                badwords_found.add(word)
-        for word in self.good_words:
-            if word in words_in_text:
-                goodwords_found.add(word)
+        tokenized_metadata_text = extracted_metadata_text.replace('\n', ' ').replace('_', ' ')
+        metadata_word_entries = set(re.findall(r'\b\w+\b', tokenized_metadata_text.lower()))
+        found_bad_word_entries = set()
+        found_good_word_entries = set()
+        for word_list_entry in self.bad_words:
+            if word_list_entry in metadata_word_entries:
+                found_bad_word_entries.add(word_list_entry)
+        for word_list_entry in self.good_words:
+            if word_list_entry in metadata_word_entries:
+                found_good_word_entries.add(word_list_entry)
         # Unknown words: exclude any that are purely numeric
-        unknownwords_found = set(w for w in (words_in_text - self.bad_words - self.good_words) if not w.isnumeric())
+        found_unknown_word_entries = set(metadata_word for metadata_word in (metadata_word_entries - self.bad_words - self.good_words) if not metadata_word.isnumeric())
         return {
-            'metadata_text': metadata_text,
-            'badwords': sorted(badwords_found),
-            'goodwords': sorted(goodwords_found),
-            'unknownwords': sorted(unknownwords_found),
+            'metadata_text': extracted_metadata_text,
+            'badwords': sorted(found_bad_word_entries),
+            'goodwords': sorted(found_good_word_entries),
+            'unknownwords': sorted(found_unknown_word_entries),
         }
 
-    def remove_bad_words_from_file(self, file_path):
+    def remove_bad_words_from_file(self, scan_target_file_path):
         """
         Remove bad words from a file (image or JSON). Returns (removed_count, message).
         """
-        ext = os.path.splitext(file_path)[1].lower()
-        if ext == '.json':
-            cleaned_data, removed = self.clean_json_file(file_path)
-            msg = f"[Core] Cleaned JSON: {file_path}, removed {removed} bad words."
-            return removed, msg
+        scan_target_file_extension = os.path.splitext(scan_target_file_path)[1].lower()
+        if scan_target_file_extension == '.json':
+            cleaned_json_mapping, removed_badword_count = self.clean_json_file(scan_target_file_path)
+            clean_operation_status_message = f"[Core] Cleaned JSON: {scan_target_file_path}, removed {removed_badword_count} bad words."
+            return removed_badword_count, clean_operation_status_message
         else:
-            cleaned, removed = self.remove_bad_words_from_image(file_path)
-            msg = f"[Core] Cleaned image: {file_path}, removed {removed} bad words."
-            return removed, msg
+            image_cleaning_succeeded, removed_badword_count = self.remove_bad_words_from_image(scan_target_file_path)
+            clean_operation_status_message = f"[Core] Cleaned image: {scan_target_file_path}, removed {removed_badword_count} bad words."
+            return removed_badword_count, clean_operation_status_message
 
-    def scan_json(self, file_path):
+    def scan_json(self, json_file_path):
         """
         Scan a JSON file for bad words. Returns (badwords, badword_locations).
         """
-        with open(file_path, "r", encoding="utf-8") as f:
-            json_data = json.load(f)
-        self.last_json_file = file_path
-        self.last_json_data = json_data
-        badwords, badword_locations = self.find_words_in_json_data(json_data, WordListType.BAD_WORDS, track_locations=True)
-        self.last_json_badwords = badwords
-        self.last_json_badword_locations = badword_locations
-        return badwords, badword_locations
+        with open(json_file_path, "r", encoding="utf-8") as json_file_handle:
+            scanned_json_mapping = json.load(json_file_handle)
+        self.last_json_file = json_file_path
+        self.last_json_data = scanned_json_mapping
+        json_badword_match_entries, json_badword_locations = self.find_words_in_json_data(scanned_json_mapping, WordListType.BAD_WORDS, track_locations=True)
+        self.last_json_badwords = json_badword_match_entries
+        self.last_json_badword_locations = json_badword_locations
+        return json_badword_match_entries, json_badword_locations
 
-    def find_words_in_json_data(self, json_data, word_list_type: WordListType, track_locations: bool = False):
+    def find_words_in_json_data(self, json_metadata_mapping, word_list_type: WordListType, track_locations: bool = False):
         """
         Find words of the specified type in JSON data.
         
         Args:
-            json_data: The JSON data to search through
+            json_metadata_mapping: The JSON data to search through
             word_list_type: Type of words to search for (good or bad)
             track_locations: Whether to track word locations by key
             
@@ -406,242 +424,244 @@ class BadWordScannerCore:
             If track_locations=False: List of (key, value, word) tuples
             If track_locations=True: Tuple of (word_list, locations_dict)
         """
-        word_set, _, _ = self._get_word_list_properties(word_list_type)
+        configured_word_set, _, _ = self._get_word_list_properties(word_list_type)
         
-        found_words = []
-        word_locations = {} if track_locations else None
+        matching_word_entries = []
+        json_word_locations = {} if track_locations else None
         
-        for key, value in json_data.items():
-            if isinstance(value, str):
-                for word in word_set:
-                    if word in value.lower():
-                        found_words.append((key, value, word))
+        for json_key, json_value in json_metadata_mapping.items():
+            if isinstance(json_value, str):
+                for word_list_entry in configured_word_set:
+                    if word_list_entry in json_value.lower():
+                        matching_word_entries.append((json_key, json_value, word_list_entry))
                         
                         # Track locations if requested
                         if track_locations:
-                            if key not in word_locations:
-                                word_locations[key] = []
-                            word_locations[key].append(word)
+                            if json_key not in json_word_locations:
+                                json_word_locations[json_key] = []
+                            json_word_locations[json_key].append(word_list_entry)
         
         if track_locations:
-            return found_words, word_locations
+            return matching_word_entries, json_word_locations
         else:
-            return found_words
+            return matching_word_entries
     
-    def save_cleaned_json(self, file_path):
+    def save_cleaned_json(self, json_output_file_path):
         """
         Save the cleaned JSON data to a file. Returns True if successful, False otherwise.
         """
         if self.cleaned_json_data:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(self.cleaned_json_data, f, indent=4)
+            with open(json_output_file_path, "w", encoding="utf-8") as json_output_file_handle:
+                json.dump(self.cleaned_json_data, json_output_file_handle, indent=4)
             return True
         return False
 
-    def clean_json(self, json_data):
+    def clean_json(self, json_metadata_mapping):
         """
         Remove all bad words from JSON data. Returns the cleaned data.
         """
-        cleaned_data = json_data.copy()
-        for k, v in json_data.items():
-            if isinstance(v, str):
-                for word in self.bad_words:
-                    v = v.replace(word, "")
-                cleaned_data[k] = v
-        self.cleaned_json_data = cleaned_data
-        return cleaned_data
+        cleaned_json_mapping = json_metadata_mapping.copy()
+        for json_key, json_value in json_metadata_mapping.items():
+            if isinstance(json_value, str):
+                for bad_word_entry in self.bad_words:
+                    json_value = json_value.replace(bad_word_entry, "")
+                cleaned_json_mapping[json_key] = json_value
+        self.cleaned_json_data = cleaned_json_mapping
+        return cleaned_json_mapping
 
-    def remove_bad_words_from_image(self, file_path):
+    def remove_bad_words_from_image(self, image_file_path):
         """
         Remove bad words from image metadata and save the cleaned image.
         Returns (success: bool, removed_count: int).
         """
         try:
             # Extract original metadata
-            original_metadata = self.scanner.extract_metadata_text(file_path)
-            if not original_metadata:
+            original_metadata_text = self.scanner.extract_metadata_text(image_file_path)
+            if not original_metadata_text:
                 return True, 0  # No metadata to clean
             
             # Count and remove bad words from metadata
-            cleaned_metadata = original_metadata
-            removed_count = 0
+            cleaned_metadata_text = original_metadata_text
+            removed_badword_count = 0
             # Sort bad words by length (longest first) to avoid partial matches interfering with longer words
-            sorted_bad_words = sorted(self.bad_words, key=len, reverse=True)
-            for bad_word in sorted_bad_words:
-                if bad_word in cleaned_metadata.lower():
+            sorted_bad_word_entries = sorted(self.bad_words, key=len, reverse=True)
+            for bad_word_entry in sorted_bad_word_entries:
+                if bad_word_entry in cleaned_metadata_text.lower():
                     # Count occurrences (case-insensitive)
-                    matches = re.findall(re.escape(bad_word), cleaned_metadata, re.IGNORECASE)
-                    removed_count += len(matches)
+                    badword_regex_matches = re.findall(re.escape(bad_word_entry), cleaned_metadata_text, re.IGNORECASE)
+                    removed_badword_count += len(badword_regex_matches)
                     # Remove all occurrences (case-insensitive)
-                    cleaned_metadata = re.sub(re.escape(bad_word), "", cleaned_metadata, flags=re.IGNORECASE)
+                    cleaned_metadata_text = re.sub(re.escape(bad_word_entry), "", cleaned_metadata_text, flags=re.IGNORECASE)
             
-            if removed_count == 0:
+            if removed_badword_count == 0:
                 return True, 0  # No bad words found
             
             # Clean up extra whitespace
-            cleaned_metadata = re.sub(r'\s+', ' ', cleaned_metadata).strip()
+            cleaned_metadata_text = re.sub(r'\s+', ' ', cleaned_metadata_text).strip()
             
             # Save the cleaned image with new metadata
-            img = Image.open(file_path)
+            source_image = Image.open(image_file_path)
             
             # Create backup filename
-            base_name, ext = os.path.splitext(file_path)
-            backup_path = f"{base_name}_backup{ext}"
+            image_base_path_without_extension, image_file_extension = os.path.splitext(image_file_path)
+            backup_image_path = f"{image_base_path_without_extension}_backup{image_file_extension}"
             
             # Save backup of original
-            img.save(backup_path)
-            print(f"[Core] Created backup: {backup_path}")
+            source_image.save(backup_image_path)
+            print(f"[Core] Created backup: {backup_image_path}")
             
             # For PNG files, update the metadata
-            if ext.lower() == '.png':
+            if image_file_extension.lower() == '.png':
                 # Create new PngInfo with cleaned metadata
-                pnginfo = PngInfo()
+                cleaned_png_metadata = PngInfo()
                 
                 # Process ALL text metadata fields, not just specific keys
                 # This ensures we clean bad words from any text field while preserving image data
                 try:
-                    original_info = img.text or {}
-                    total_field_removals = 0
+                    original_png_text_metadata = source_image.text or {}
+                    total_metadata_field_removals = 0
                     
-                    for key, value in original_info.items():
+                    for png_metadata_key, png_metadata_value in original_png_text_metadata.items():
                         # Only process string values (text metadata)
-                        if isinstance(value, str):
-                            cleaned_value = value
-                            field_removals = 0
+                        if isinstance(png_metadata_value, str):
+                            cleaned_png_metadata_value = png_metadata_value
+                            png_field_badword_removals = 0
                             
                             # Remove bad words from this field
                             # Sort bad words by length (longest first) to avoid partial matches interfering with longer words
-                            sorted_bad_words = sorted(self.bad_words, key=len, reverse=True)
-                            for bad_word in sorted_bad_words:
-                                if bad_word in cleaned_value.lower():
+                            sorted_bad_word_entries = sorted(self.bad_words, key=len, reverse=True)
+                            for bad_word_entry in sorted_bad_word_entries:
+                                if bad_word_entry in cleaned_png_metadata_value.lower():
                                     # Create a word boundary pattern that includes underscores and other separators
                                     # This pattern matches the bad word when it's:
                                     # - At the start/end of string
                                     # - Surrounded by spaces, underscores, hyphens, or other non-alphanumeric chars
-                                    word_pattern = r'(?<![a-zA-Z0-9])' + re.escape(bad_word) + r'(?![a-zA-Z0-9])'
+                                    badword_word_boundary_pattern = r'(?<![a-zA-Z0-9])' + re.escape(bad_word_entry) + r'(?![a-zA-Z0-9])'
                                     
                                     # Count occurrences in this field
-                                    matches = re.findall(word_pattern, cleaned_value, re.IGNORECASE)
-                                    field_removals += len(matches)
+                                    badword_regex_matches = re.findall(badword_word_boundary_pattern, cleaned_png_metadata_value, re.IGNORECASE)
+                                    png_field_badword_removals += len(badword_regex_matches)
                                     # Remove all occurrences (case-insensitive)
-                                    cleaned_value = re.sub(word_pattern, "", cleaned_value, flags=re.IGNORECASE)
+                                    cleaned_png_metadata_value = re.sub(badword_word_boundary_pattern, "", cleaned_png_metadata_value, flags=re.IGNORECASE)
                             
                             # Clean up extra whitespace in this field
-                            cleaned_value = re.sub(r'\s+', ' ', cleaned_value).strip()
+                            cleaned_png_metadata_value = re.sub(r'\s+', ' ', cleaned_png_metadata_value).strip()
                             
                             # Add the cleaned field to the new metadata
-                            pnginfo.add_text(key, cleaned_value)
+                            cleaned_png_metadata.add_text(png_metadata_key, cleaned_png_metadata_value)
                             
-                            if field_removals > 0:
-                                total_field_removals += field_removals
-                                print(f"[Core] Cleaned {field_removals} bad word(s) from metadata field '{key}'")
+                            if png_field_badword_removals > 0:
+                                total_metadata_field_removals += png_field_badword_removals
+                                print(f"[Core] Cleaned {png_field_badword_removals} bad word(s) from metadata field '{png_metadata_key}'")
                         else:
                             # Preserve non-string metadata as-is (shouldn't contain bad words anyway)
-                            pnginfo.add_text(key, str(value))
+                            cleaned_png_metadata.add_text(png_metadata_key, str(png_metadata_value))
                     
-                    print(f"[Core] Total bad words removed from all metadata fields: {total_field_removals}")
+                    print(f"[Core] Total bad words removed from all metadata fields: {total_metadata_field_removals}")
                     
-                except Exception as e:
-                    print(f"[Core] Warning: Could not process all metadata fields: {e}")
+                except Exception as image_cleaning_error:
+                    print(f"[Core] Warning: Could not process all metadata fields: {image_cleaning_error}")
                     # Fallback: just add cleaned parameters if available
-                    if 'parameters' in (img.text or {}):
-                        pnginfo.add_text("parameters", cleaned_metadata)
+                    if 'parameters' in (source_image.text or {}):
+                        cleaned_png_metadata.add_text("parameters", cleaned_metadata_text)
                     else:
-                        print(f"[Core] No fallback metadata to preserve")
+                        print("[Core] No fallback metadata to preserve")
                 
                 # Save the cleaned image
-                img.save(file_path, pnginfo=pnginfo)
-                print(f"[Core] Saved cleaned image with updated metadata")
+                source_image.save(image_file_path, pnginfo=cleaned_png_metadata)
+                print("[Core] Saved cleaned image with updated metadata")
             else:
                 # For non-PNG files, we can't easily modify metadata, so just report what would be removed
-                print(f"[Core] Warning: Cannot modify metadata for {ext} files. Backup created but original unchanged.")
+                print(f"[Core] Warning: Cannot modify metadata for {image_file_extension} files. Backup created but original unchanged.")
             
-            return True, removed_count
+            return True, removed_badword_count
             
-        except Exception as e:
-            print(f"[Core] Error cleaning image {file_path}: {e}")
+        except Exception as image_cleaning_error:
+            print(f"[Core] Error cleaning image {image_file_path}: {image_cleaning_error}")
             return False, 0
 
     _SUPPORTED_IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.bmp', '.webp'}
 
-    def batch_scan_folder(self, folder):
+    def batch_scan_folder(self, image_folder_path):
         """
         Scan all supported images in a folder for bad words.
         Returns a list of (file_path, scan_result) for files that contain bad words.
         """
-        results = []
-        if not os.path.isdir(folder):
-            print(f"[Core] Folder not found: {folder}")
-            return results
-        for fname in sorted(os.listdir(folder)):
-            ext = os.path.splitext(fname)[1].lower()
-            if ext not in self._SUPPORTED_IMAGE_EXTS:
+        badword_scan_results = []
+        if not os.path.isdir(image_folder_path):
+            print(f"[Core] Folder not found: {image_folder_path}")
+            return badword_scan_results
+        for image_file_name in sorted(os.listdir(image_folder_path)):
+            image_file_extension = os.path.splitext(image_file_name)[1].lower()
+            if image_file_extension not in self._SUPPORTED_IMAGE_EXTS:
                 continue
-            fpath = os.path.join(folder, fname)
+            image_file_path = os.path.join(image_folder_path, image_file_name)
             try:
-                scan = self.scan_image(fpath)
-                if scan.get('badwords'):
-                    results.append((fpath, scan))
-                    print(f"[Core] Bad words in: {fname}")
-            except Exception as e:
-                print(f"[Core] Error scanning {fname}: {e}")
-        print(f"[Core] Batch scan complete: {len(results)} files with bad words out of folder {folder}")
-        return results
+                image_scan_result = self.scan_image(image_file_path)
+                if image_scan_result.get('badwords'):
+                    badword_scan_results.append((image_file_path, image_scan_result))
+                    print(f"[Core] Bad words in: {image_file_name}")
+            except Exception as image_scan_error:
+                print(f"[Core] Error scanning {image_file_name}: {image_scan_error}")
+        print(f"[Core] Batch scan complete: {len(badword_scan_results)} files with bad words out of folder {image_folder_path}")
+        return badword_scan_results
 
-    def batch_clean_folder(self, folder):
+    def batch_clean_folder(self, image_folder_path):
         """
         Remove bad words from all supported images in a folder.
         Returns a list of (file_path, removed_count) for files that were cleaned.
         """
-        results = []
-        if not os.path.isdir(folder):
-            print(f"[Core] Folder not found: {folder}")
-            return results
-        for fname in sorted(os.listdir(folder)):
-            ext = os.path.splitext(fname)[1].lower()
-            if ext not in self._SUPPORTED_IMAGE_EXTS:
+        badword_clean_results = []
+        if not os.path.isdir(image_folder_path):
+            print(f"[Core] Folder not found: {image_folder_path}")
+            return badword_clean_results
+        for image_file_name in sorted(os.listdir(image_folder_path)):
+            image_file_extension = os.path.splitext(image_file_name)[1].lower()
+            if image_file_extension not in self._SUPPORTED_IMAGE_EXTS:
                 continue
-            fpath = os.path.join(folder, fname)
+            image_file_path = os.path.join(image_folder_path, image_file_name)
             try:
-                removed, msg = self.remove_bad_words_from_file(fpath)
-                if removed > 0:
-                    results.append((fpath, removed))
-                print(msg)
-            except Exception as e:
-                print(f"[Core] Error cleaning {fname}: {e}")
-        print(f"[Core] Batch clean complete: {len(results)} files cleaned in folder {folder}")
-        return results
+                removed_badword_count, clean_operation_status_message = self.remove_bad_words_from_file(image_file_path)
+                if removed_badword_count > 0:
+                    badword_clean_results.append((image_file_path, removed_badword_count))
+                print(clean_operation_status_message)
+            except Exception as image_cleaning_error:
+                print(f"[Core] Error cleaning {image_file_name}: {image_cleaning_error}")
+        print(f"[Core] Batch clean complete: {len(badword_clean_results)} files cleaned in folder {image_folder_path}")
+        return badword_clean_results
 
-    def clean_json_file(self, file_path):
+    def clean_json_file(self, json_file_path):
         """
         Load a JSON file, remove bad words from all string values, return (cleaned_data, removed_count).
         Returns (None, 0) on failure.
         """
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                json_data = json.load(f)
-            removed_count = 0
-            cleaned_data = {}
-            sorted_bad_words = sorted(self.bad_words, key=len, reverse=True)
-            for k, v in json_data.items():
-                if isinstance(v, str):
-                    cleaned_v = v
-                    for bad_word in sorted_bad_words:
-                        if bad_word in cleaned_v.lower():
-                            pattern = re.escape(bad_word)
-                            matches = re.findall(pattern, cleaned_v, re.IGNORECASE)
-                            removed_count += len(matches)
-                            cleaned_v = re.sub(pattern, "", cleaned_v, flags=re.IGNORECASE)
-                    cleaned_v = re.sub(r'\s+', ' ', cleaned_v).strip()
-                    cleaned_data[k] = cleaned_v
+            with open(json_file_path, "r", encoding="utf-8") as json_file_handle:
+                source_json_mapping = json.load(json_file_handle)
+            removed_badword_count = 0
+            cleaned_json_mapping = {}
+            sorted_bad_word_entries = sorted(self.bad_words, key=len, reverse=True)
+            for json_key, json_value in source_json_mapping.items():
+                if isinstance(json_value, str):
+                    cleaned_json_value = json_value
+                    for bad_word_entry in sorted_bad_word_entries:
+                        if bad_word_entry in cleaned_json_value.lower():
+                            badword_regex_pattern = re.escape(bad_word_entry)
+                            badword_regex_matches = re.findall(badword_regex_pattern, cleaned_json_value, re.IGNORECASE)
+                            removed_badword_count += len(badword_regex_matches)
+                            cleaned_json_value = re.sub(badword_regex_pattern, "", cleaned_json_value, flags=re.IGNORECASE)
+                    cleaned_json_value = re.sub(r'\s+', ' ', cleaned_json_value).strip()
+                    cleaned_json_mapping[json_key] = cleaned_json_value
                 else:
-                    cleaned_data[k] = v
-            self.cleaned_json_data = cleaned_data
-            return cleaned_data, removed_count
-        except Exception as e:
-            print(f"[Core] Error cleaning JSON file {file_path}: {e}")
+                    cleaned_json_mapping[json_key] = json_value
+            self.cleaned_json_data = cleaned_json_mapping
+            return cleaned_json_mapping, removed_badword_count
+        except Exception as json_cleaning_error:
+            print(f"[Core] Error cleaning JSON file {json_file_path}: {json_cleaning_error}")
             return None, 0
+#endregion
 
+#region UI
 class BadWordScannerUI(QWidget):
     """
     BadWordScannerUI handles the UI for the BadWordScannerCore.
@@ -663,23 +683,23 @@ class BadWordScannerUI(QWidget):
         print("[DEBUG] UI_init_ui() called.")
 
         # Always load bad words from default locations on startup
-        bad_words, bad_path = self.core.load_word_list_from_file(WordListType.BAD_WORDS)
-        #print(f"[DEBUG] UI __init__: bad_words={bad_words}, bad_path={bad_path}")
-        if bad_words:
-            #print(f"[UI] Loaded {len(bad_words)} bad words from: {bad_path}")
-            print(f"[UI] Loaded {len(bad_words)} bad words ")
+        startup_bad_word_entries, startup_badword_list_path = self.core.load_word_list_from_file(WordListType.BAD_WORDS)
+        #print(f"[DEBUG] UI __init__: startup_bad_word_entries={startup_bad_word_entries}, startup_badword_list_path={startup_badword_list_path}")
+        if startup_bad_word_entries:
+            #print(f"[UI] Loaded {len(startup_bad_word_entries)} bad words from: {startup_badword_list_path}")
+            print(f"[UI] Loaded {len(startup_bad_word_entries)} bad words ")
         else:
-            print(f"[UI] No bad_words.txt found in script or working directory!")
+            print("[UI] No bad_words.txt found in script or working directory!")
 
         # Always load good words from default locations on startup
-        good_words, good_path = self.core.load_word_list_from_file(WordListType.GOOD_WORDS)
-        self.goodword_file = good_path
+        startup_good_word_entries, startup_goodword_list_path = self.core.load_word_list_from_file(WordListType.GOOD_WORDS)
+        self.goodword_file = startup_goodword_list_path
         if self.core.good_words:
-            print(f"[UI] Loaded {len(self.core.good_words)} good words from: {good_path}")
+            print(f"[UI] Loaded {len(self.core.good_words)} good words from: {startup_goodword_list_path}")
         else:
-            print(f"[UI] No good_words.txt found in script or working directory!")
+            print("[UI] No good_words.txt found in script or working directory!")
         self.goodword_label.setText(
-            f"Loaded: {len(self.core.good_words)} good words from {os.path.basename(good_path) if good_path else 'N/A'}"
+            f"Loaded: {len(self.core.good_words)} good words from {os.path.basename(startup_goodword_list_path) if startup_goodword_list_path else 'N/A'}"
         )
         # Now that widgets exist, update UI lists/labels
         self.UI_update_word_lists()
@@ -690,249 +710,253 @@ class BadWordScannerUI(QWidget):
 
     def UI_init_ui(self): #
         print("[DEBUG] UI_init_ui() starting...")
-        layout = QVBoxLayout()
+        scanner_main_layout = QVBoxLayout()
 
-        # --- Drag-and-drop instructions ---
-        drag_label = QLabel("Drag and drop an image file anywhere in this window to scan its metadata.")
-        drag_label.setStyleSheet("color: #9cf; font-size: 12pt; font-weight: bold; padding: 8px;")
-        layout.addWidget(drag_label)
+        #region DRAG
+        scanner_drag_label = QLabel("Drag and drop an image file anywhere in this window to scan its metadata.")
+        scanner_drag_label.setStyleSheet("color: #9cf; font-size: 12pt; font-weight: bold; padding: 8px;")
+        scanner_main_layout.addWidget(scanner_drag_label)
         print("[DEBUG] Drag-and-drop instructions added.")
+        #endregion
 
-        # --- First row: load/scan/batch/clean buttons ---
-        top_btn_layout = QHBoxLayout()
+        #region ACTIONS
+        scanner_file_actions_layout = QHBoxLayout()
         self.load_file_button = QPushButton("Load File (Image/JSON)")
         self.load_file_button.clicked.connect(self.UI_load_file_dialog)
-        top_btn_layout.addWidget(self.load_file_button)
+        scanner_file_actions_layout.addWidget(self.load_file_button)
         self.json_scan_button = QPushButton("Scan JSON File")
         self.json_scan_button.clicked.connect(self.UI_scan_json_dialog)
-        top_btn_layout.addWidget(self.json_scan_button)
+        scanner_file_actions_layout.addWidget(self.json_scan_button)
         self.batch_scan_button = QPushButton("Batch Scan Folder")
         self.batch_scan_button.clicked.connect(self.UI_batch_scan_folder_dialog)
         self.batch_scan_button.setStyleSheet("background-color: #624e6e; color: #fff; border-radius: 6px; padding: 6px; font-weight: bold;")
-        top_btn_layout.addWidget(self.batch_scan_button)
+        scanner_file_actions_layout.addWidget(self.batch_scan_button)
         self.batch_clean_button = QPushButton("Batch Clean Folder")
         self.batch_clean_button.clicked.connect(self.UI_batch_clean_folder_dialog)
         self.batch_clean_button.setStyleSheet("background-color: #624e6e; color: #fff; border-radius: 6px; padding: 6px; font-weight: bold;")
-        top_btn_layout.addWidget(self.batch_clean_button)
-        layout.addLayout(top_btn_layout)
+        scanner_file_actions_layout.addWidget(self.batch_clean_button)
+        scanner_main_layout.addLayout(scanner_file_actions_layout)
+        #endregion
 
-        # --- Second row: two columns, bad word controls (left), good word controls (right) ---
-        bw_gw_columns = QHBoxLayout()
+        #region WORDS
+        badword_goodword_columns_layout = QHBoxLayout()
 
         # Bad word controls (left)
-        bad_col = QVBoxLayout()
+        badword_controls_layout = QVBoxLayout()
         self.load_badwords_button = QPushButton("Load Bad Words List")
         self.load_badwords_button.clicked.connect(self.UI_load_badword_list_dialog)
-        bad_col.addWidget(self.load_badwords_button)
-        bad_col.addWidget(self.badword_label)
+        badword_controls_layout.addWidget(self.load_badwords_button)
+        badword_controls_layout.addWidget(self.badword_label)
         self.add_word_input = QLineEdit()
         self.add_word_input.setPlaceholderText("Add new bad word...")
-        bad_col.addWidget(self.add_word_input)
-        add_word_btn = QPushButton("Add Bad Word")
-        add_word_btn.clicked.connect(self.on_click_add_bad_word)
-        bad_col.addWidget(add_word_btn)
+        badword_controls_layout.addWidget(self.add_word_input)
+        add_badword_button = QPushButton("Add Bad Word")
+        add_badword_button.clicked.connect(self.on_click_add_bad_word)
+        badword_controls_layout.addWidget(add_badword_button)
         self.remove_button = QPushButton("Remove Bad Words from Last Image")
         self.remove_button.clicked.connect(self.on_click_remove_bad_words_from_last_image)
         self.remove_button.setStyleSheet("background-color: #4e6e4e; color: #fff; border-radius: 6px; padding: 6px; font-weight: bold;")
-        bad_col.addWidget(self.remove_button)
-        bw_gw_columns.addLayout(bad_col)
+        badword_controls_layout.addWidget(self.remove_button)
+        badword_goodword_columns_layout.addLayout(badword_controls_layout)
 
         # Good word controls (right)
-        good_col = QVBoxLayout()
+        goodword_controls_layout = QVBoxLayout()
         self.load_goodwords_button = QPushButton("Load Good Words List")
         self.load_goodwords_button.clicked.connect(self.UI_load_goodword_list_dialog)
-        good_col.addWidget(self.load_goodwords_button)
-        good_col.addWidget(self.goodword_label)
+        goodword_controls_layout.addWidget(self.load_goodwords_button)
+        goodword_controls_layout.addWidget(self.goodword_label)
         self.add_goodword_input = QLineEdit()
         self.add_goodword_input.setPlaceholderText("Add new good word...")
-        good_col.addWidget(self.add_goodword_input)
-        add_goodword_btn = QPushButton("Add Good Word")
-        add_goodword_btn.clicked.connect(self.on_click_add_good_word)
-        good_col.addWidget(add_goodword_btn)
+        goodword_controls_layout.addWidget(self.add_goodword_input)
+        add_goodword_button = QPushButton("Add Good Word")
+        add_goodword_button.clicked.connect(self.on_click_add_good_word)
+        goodword_controls_layout.addWidget(add_goodword_button)
         self.json_clean_button = QPushButton("Save Cleaned JSON")
         self.json_clean_button.clicked.connect(self.UI_save_cleaned_json)
         self.json_clean_button.setEnabled(False)
         self.json_clean_button.setStyleSheet("background-color: #3b5876; color: #fff; border-radius: 6px; padding: 6px; font-weight: bold;")
-        good_col.addWidget(self.json_clean_button)
-        bw_gw_columns.addLayout(good_col)
+        goodword_controls_layout.addWidget(self.json_clean_button)
+        badword_goodword_columns_layout.addLayout(goodword_controls_layout)
 
-        layout.addLayout(bw_gw_columns)
+        scanner_main_layout.addLayout(badword_goodword_columns_layout)
+        #endregion
 
-        # --- Word Lists (Bad/Good/Unknown) ---
-        word_lists_hbox = QHBoxLayout()
+        #region LISTS
+        scanner_word_lists_layout = QHBoxLayout()
         # Bad words
-        bad_vbox = QVBoxLayout()
-        bad_label = QLabel("Bad Words Found")
-        bad_label.setStyleSheet("color: #c33; font-weight: bold;")
-        bad_vbox.addWidget(bad_label)
+        badword_results_layout = QVBoxLayout()
+        badword_results_label = QLabel("Bad Words Found")
+        badword_results_label.setStyleSheet("color: #c33; font-weight: bold;")
+        badword_results_layout.addWidget(badword_results_label)
         self.badwords_list = QListWidget()
         self.badwords_list.setStyleSheet("color: #c33; background-color: #222;")
         self.badwords_list.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.badwords_list.itemDoubleClicked.connect(self.UI_on_bad_word_double_clicked)
-        bad_vbox.addWidget(self.badwords_list)
-        word_lists_hbox.addLayout(bad_vbox, 1)
+        badword_results_layout.addWidget(self.badwords_list)
+        scanner_word_lists_layout.addLayout(badword_results_layout, 1)
         # Good words
-        good_vbox = QVBoxLayout()
-        good_label = QLabel("Good Words Found")
-        good_label.setStyleSheet("color: #3c3; font-weight: bold;")
-        good_vbox.addWidget(good_label)
+        goodword_results_layout = QVBoxLayout()
+        goodword_results_label = QLabel("Good Words Found")
+        goodword_results_label.setStyleSheet("color: #3c3; font-weight: bold;")
+        goodword_results_layout.addWidget(goodword_results_label)
         self.goodword_count_label = QLabel()
         self.goodword_count_label.setStyleSheet("color: #9f6; font-size: 10pt;")
-        good_vbox.addWidget(self.goodword_count_label)
+        goodword_results_layout.addWidget(self.goodword_count_label)
         self.goodwords_list = QListWidget()
         self.goodwords_list.setStyleSheet("color: #3c3; background-color: #222;")
         self.goodwords_list.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        good_vbox.addWidget(self.goodwords_list)
-        word_lists_hbox.addLayout(good_vbox, 1)
+        goodword_results_layout.addWidget(self.goodwords_list)
+        scanner_word_lists_layout.addLayout(goodword_results_layout, 1)
         # Unknown words
-        unknown_vbox = QVBoxLayout()
-        unknown_label = QLabel("Unknown Words Found")
-        unknown_label.setStyleSheet("color: #cc3; font-weight: bold;")
-        unknown_vbox.addWidget(unknown_label)
+        unknownword_results_layout = QVBoxLayout()
+        unknownword_results_label = QLabel("Unknown Words Found")
+        unknownword_results_label.setStyleSheet("color: #cc3; font-weight: bold;")
+        unknownword_results_layout.addWidget(unknownword_results_label)
         self.unknownwords_list = QListWidget()
         self.unknownwords_list.setStyleSheet("color: #cc3; background-color: #222;")
         self.unknownwords_list.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.unknownwords_list.itemDoubleClicked.connect(self.UI_on_unknown_word_double_clicked)
         self.unknownwords_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.unknownwords_list.customContextMenuRequested.connect(self.UI_on_unknown_word_right_click)
-        unknown_vbox.addWidget(self.unknownwords_list)
-        word_lists_hbox.addLayout(unknown_vbox, 1)
-        layout.addLayout(word_lists_hbox, 1)
+        unknownword_results_layout.addWidget(self.unknownwords_list)
+        scanner_word_lists_layout.addLayout(unknownword_results_layout, 1)
+        scanner_main_layout.addLayout(scanner_word_lists_layout, 1)
+        #endregion
 
+        #region STATUS
         # Bad/good word status
-
-
         # Add current file label for scan status
         self.current_file_label = QLabel("No file scanned yet")
         self.current_file_label.setStyleSheet("color: #ccc;")
-        layout.addWidget(self.current_file_label)
+        scanner_main_layout.addWidget(self.current_file_label)
         # Ensure widgets/layouts are visible
-        self.setLayout(layout)
+        self.setLayout(scanner_main_layout)
+        #endregion
 
-    def dragEnterEvent(self, event):
-        if event.mimeData().hasUrls():
-            for url in event.mimeData().urls():
-                if url.isLocalFile() and url.toLocalFile().lower().endswith((".jpg", ".jpeg", ".png", ".bmp", ".webp")):
-                    event.acceptProposedAction()
+    def dragEnterEvent(self, drag_enter_event):
+        if drag_enter_event.mimeData().hasUrls():
+            for dropped_file_url in drag_enter_event.mimeData().urls():
+                if dropped_file_url.isLocalFile() and dropped_file_url.toLocalFile().lower().endswith((".jpg", ".jpeg", ".png", ".bmp", ".webp")):
+                    drag_enter_event.acceptProposedAction()
                     return
-        event.ignore()
+        drag_enter_event.ignore()
 
-    def dropEvent(self, event):
-        if event.mimeData().hasUrls():
-            for url in event.mimeData().urls():
-                if url.isLocalFile() and url.toLocalFile().lower().endswith((".jpg", ".jpeg", ".png", ".bmp", ".webp")):
-                    file_path = url.toLocalFile()
-                    print(f"[UI] Dropped image file: {file_path}")
-                    self.UI_scan_image(file_path)
+    def dropEvent(self, drop_event):
+        if drop_event.mimeData().hasUrls():
+            for dropped_file_url in drop_event.mimeData().urls():
+                if dropped_file_url.isLocalFile() and dropped_file_url.toLocalFile().lower().endswith((".jpg", ".jpeg", ".png", ".bmp", ".webp")):
+                    dropped_image_file_path = dropped_file_url.toLocalFile()
+                    print(f"[UI] Dropped image file: {dropped_image_file_path}")
+                    self.UI_scan_image(dropped_image_file_path)
                     return
-        event.ignore()
+        drop_event.ignore()
 
-    def UI_scan_image(self, file_path):
-        print(f"[UI] Scanning image: {file_path}")
-        self.core.last_scanned_file = file_path
-        scan_result = self.core.scan_image(file_path)
-        self.last_metadata = scan_result['metadata_text']
-        found_badwords = scan_result['badwords']
-        found_goodwords = scan_result['goodwords']
-        found_unknownwords = scan_result['unknownwords']
-        if not scan_result['metadata_text']:
-            self.current_file_label.setText(f"Scanned: {os.path.basename(file_path)} (no metadata found)")
-            print(f"[UI] No metadata found in image: {file_path}")
+    def UI_scan_image(self, image_file_path):
+        print(f"[UI] Scanning image: {image_file_path}")
+        self.core.last_scanned_file = image_file_path
+        image_scan_result = self.core.scan_image(image_file_path)
+        self.last_metadata = image_scan_result['metadata_text']
+        found_badword_entries = image_scan_result['badwords']
+        found_goodword_entries = image_scan_result['goodwords']
+        found_unknownword_entries = image_scan_result['unknownwords']
+        if not image_scan_result['metadata_text']:
+            self.current_file_label.setText(f"Scanned: {os.path.basename(image_file_path)} (no metadata found)")
+            print(f"[UI] No metadata found in image: {image_file_path}")
             self.UI_update_word_lists([], [], [])
             return
-        self.current_file_label.setText(f"Scanned: {os.path.basename(file_path)} (found {len(found_badwords)} bad, {len(found_goodwords)} good, {len(found_unknownwords)} unknown)")
-        print(f"[UI] Scanned image: {file_path}, found {len(found_badwords)} bad, {len(found_goodwords)} good, {len(found_unknownwords)} unknown words.")
-        self.UI_update_word_lists(found_badwords, found_goodwords, found_unknownwords)
+        self.current_file_label.setText(f"Scanned: {os.path.basename(image_file_path)} (found {len(found_badword_entries)} bad, {len(found_goodword_entries)} good, {len(found_unknownword_entries)} unknown)")
+        print(f"[UI] Scanned image: {image_file_path}, found {len(found_badword_entries)} bad, {len(found_goodword_entries)} good, {len(found_unknownword_entries)} unknown words.")
+        self.UI_update_word_lists(found_badword_entries, found_goodword_entries, found_unknownword_entries)
 
-    def UI_scan_json(self, file_path):
+    def UI_scan_json(self, json_file_path):
         """UI method to scan a JSON file and update the interface with results."""
-        print(f"[UI] Scanning JSON file: {file_path}")
-        self.core.last_scanned_file = file_path
+        print(f"[UI] Scanning JSON file: {json_file_path}")
+        self.core.last_scanned_file = json_file_path
         try:
             # Load and analyze the JSON file
-            with open(file_path, "r", encoding="utf-8") as f:
-                json_data = json.load(f)
+            with open(json_file_path, "r", encoding="utf-8") as json_file_handle:
+                json_metadata_mapping = json.load(json_file_handle)
             
             # Extract all text from JSON for word analysis
-            all_text_parts = []
-            total_words_in_json = 0
+            json_text_parts = []
+            total_json_word_count = 0
             
-            def extract_text_from_json(obj, path=""):
-                nonlocal total_words_in_json
-                if isinstance(obj, dict):
-                    for key, value in obj.items():
-                        extract_text_from_json(value, f"{path}.{key}" if path else key)
-                elif isinstance(obj, list):
-                    for i, item in enumerate(obj):
-                        extract_text_from_json(item, f"{path}[{i}]")
-                elif isinstance(obj, str):
-                    all_text_parts.append(obj)
+            def extract_text_from_json(json_node_value, json_node_path=""):
+                nonlocal total_json_word_count
+                if isinstance(json_node_value, dict):
+                    for json_node_key, json_child_value in json_node_value.items():
+                        extract_text_from_json(json_child_value, f"{json_node_path}.{json_node_key}" if json_node_path else json_node_key)
+                elif isinstance(json_node_value, list):
+                    for json_list_item_index, json_list_item_value in enumerate(json_node_value):
+                        extract_text_from_json(json_list_item_value, f"{json_node_path}[{json_list_item_index}]")
+                elif isinstance(json_node_value, str):
+                    json_text_parts.append(json_node_value)
                     # Count words in this text
-                    words = re.findall(r'\b\w+\b', obj.lower())
-                    total_words_in_json += len(words)
+                    extracted_json_words = re.findall(r'\b\w+\b', json_node_value.lower())
+                    total_json_word_count += len(extracted_json_words)
             
-            extract_text_from_json(json_data)
+            extract_text_from_json(json_metadata_mapping)
             
             # Combine all text for analysis
-            combined_text = ' '.join(all_text_parts)
-            cleaned_text = combined_text.replace('\n', ' ').replace('_', ' ')
+            combined_json_text = ' '.join(json_text_parts)
+            tokenized_json_text = combined_json_text.replace('\n', ' ').replace('_', ' ')
             
             # Find all unique words in the JSON
-            words_in_json = set(re.findall(r'\b\w+\b', cleaned_text.lower()))
+            unique_json_words = set(re.findall(r'\b\w+\b', tokenized_json_text.lower()))
             
             # Find bad words
-            found_badwords = set()
-            for word in self.core.bad_words:
-                if word in words_in_json:
-                    found_badwords.add(word)
+            found_badword_entries = set()
+            for word_list_entry in self.core.bad_words:
+                if word_list_entry in unique_json_words:
+                    found_badword_entries.add(word_list_entry)
             
             # Find good words
-            found_goodwords = set()
-            for word in self.core.good_words:
-                if word in words_in_json:
-                    found_goodwords.add(word)
+            found_goodword_entries = set()
+            for word_list_entry in self.core.good_words:
+                if word_list_entry in unique_json_words:
+                    found_goodword_entries.add(word_list_entry)
             
             # Find unknown words (exclude numeric words)
-            found_unknownwords = set(w for w in (words_in_json - self.core.bad_words - self.core.good_words) if not w.isnumeric())
+            found_unknownword_entries = set(unknown_json_word for unknown_json_word in (unique_json_words - self.core.bad_words - self.core.good_words) if not unknown_json_word.isnumeric())
             
             # Update UI with comprehensive results
-            unique_words_count = len(words_in_json)
+            unique_json_word_count = len(unique_json_words)
             self.current_file_label.setText(
-                f"Scanned: {os.path.basename(file_path)} "
-                f"(Total: {total_words_in_json} words, {unique_words_count} unique | "
-                f"Bad: {len(found_badwords)}, Good: {len(found_goodwords)}, Unknown: {len(found_unknownwords)})"
+                f"Scanned: {os.path.basename(json_file_path)} "
+                f"(Total: {total_json_word_count} words, {unique_json_word_count} unique | "
+                f"Bad: {len(found_badword_entries)}, Good: {len(found_goodword_entries)}, Unknown: {len(found_unknownword_entries)})"
             )
             
-            print(f"[UI] JSON scan complete: {file_path}")
-            print(f"[UI] Total words in JSON: {total_words_in_json}, Unique words: {unique_words_count}")
-            print(f"[UI] Found - Bad: {len(found_badwords)}, Good: {len(found_goodwords)}, Unknown: {len(found_unknownwords)}")
+            print(f"[UI] JSON scan complete: {json_file_path}")
+            print(f"[UI] Total words in JSON: {total_json_word_count}, Unique words: {unique_json_word_count}")
+            print(f"[UI] Found - Bad: {len(found_badword_entries)}, Good: {len(found_goodword_entries)}, Unknown: {len(found_unknownword_entries)}")
             
-            self.UI_update_word_lists(sorted(found_badwords), sorted(found_goodwords), sorted(found_unknownwords))
+            self.UI_update_word_lists(sorted(found_badword_entries), sorted(found_goodword_entries), sorted(found_unknownword_entries))
             
-        except Exception as e:
-            print(f"[UI] Error scanning JSON file {file_path}: {e}")
-            self.current_file_label.setText(f"Error scanning: {os.path.basename(file_path)}")
+        except Exception as json_scan_error:
+            print(f"[UI] Error scanning JSON file {json_file_path}: {json_scan_error}")
+            self.current_file_label.setText(f"Error scanning: {os.path.basename(json_file_path)}")
             self.UI_update_word_lists(set(), set(), set())
 
     def UI_scan_json_dialog(self):
         """Open file dialog to select and scan a JSON file."""
-        file_name, _ = QFileDialog.getOpenFileName(self, "Open JSON File", "", "JSON Files (*.json)")
-        if file_name:
-            self.UI_scan_json(file_name)
+        json_file_name, _ = QFileDialog.getOpenFileName(self, "Open JSON File", "", "JSON Files (*.json)")
+        if json_file_name:
+            self.UI_scan_json(json_file_name)
 
     def UI_batch_clean_folder_dialog(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select Folder to Batch Clean")
-        if folder:
-            results = self.core.batch_clean_folder(folder)
-            print(f"[UI] Batch cleaned folder: {folder}. Cleaned {len(results)} files.")
+        batch_clean_folder_path = QFileDialog.getExistingDirectory(self, "Select Folder to Batch Clean")
+        if batch_clean_folder_path:
+            batch_clean_results = self.core.batch_clean_folder(batch_clean_folder_path)
+            print(f"[UI] Batch cleaned folder: {batch_clean_folder_path}. Cleaned {len(batch_clean_results)} files.")
         else:
             print("[UI] No folder selected for batch clean.")
 
     def UI_batch_scan_folder_dialog(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select Folder to Batch Scan")
-        if folder:
-            results = self.core.batch_scan_folder(folder)
-            print(f"[UI] Batch scanned folder: {folder}. Found bad words in {len(results)} files.")
+        batch_scan_folder_path = QFileDialog.getExistingDirectory(self, "Select Folder to Batch Scan")
+        if batch_scan_folder_path:
+            batch_scan_results = self.core.batch_scan_folder(batch_scan_folder_path)
+            print(f"[UI] Batch scanned folder: {batch_scan_folder_path}. Found bad words in {len(batch_scan_results)} files.")
         else:
             print("[UI] No folder selected for batch scan.")
 
@@ -940,166 +964,169 @@ class BadWordScannerUI(QWidget):
         if not hasattr(self, 'last_scanned_file') or not self.last_scanned_file:
             print("[UI] No file has been scanned yet.")
             return
-        file_path = self.last_scanned_file
-        ext = os.path.splitext(file_path)[1].lower()
-        if ext != '.json':
-            print(f"[UI] Last scanned file is not a JSON: {file_path}")
+        scanned_json_file_path = self.last_scanned_file
+        scanned_file_extension = os.path.splitext(scanned_json_file_path)[1].lower()
+        if scanned_file_extension != '.json':
+            print(f"[UI] Last scanned file is not a JSON: {scanned_json_file_path}")
             return
-        cleaned_data, removed = self.core.clean_json_file(file_path)
-        if cleaned_data is not None:
-            save_path, _ = QFileDialog.getSaveFileName(self, "Save Cleaned JSON", file_path, "JSON Files (*.json)")
-            if save_path:
-                with open(save_path, 'w', encoding='utf-8') as f:
-                    json.dump(cleaned_data, f, indent=2, ensure_ascii=False)
-                print(f"[UI] Saved cleaned JSON to: {save_path} (removed {removed} bad words)")
+        cleaned_json_mapping, removed_badword_count = self.core.clean_json_file(scanned_json_file_path)
+        if cleaned_json_mapping is not None:
+            cleaned_json_save_path, _ = QFileDialog.getSaveFileName(self, "Save Cleaned JSON", scanned_json_file_path, "JSON Files (*.json)")
+            if cleaned_json_save_path:
+                with open(cleaned_json_save_path, 'w', encoding='utf-8') as cleaned_json_file_handle:
+                    json.dump(cleaned_json_mapping, cleaned_json_file_handle, indent=2, ensure_ascii=False)
+                print(f"[UI] Saved cleaned JSON to: {cleaned_json_save_path} (removed {removed_badword_count} bad words)")
         else:
-            print(f"[UI] Cleaning failed for: {file_path}")
+            print(f"[UI] Cleaning failed for: {scanned_json_file_path}")
 
     def on_click_remove_bad_words_from_last_image(self):
         if not hasattr(self.core, 'last_scanned_file') or not self.core.last_scanned_file:
             print("[UI] No file has been scanned yet.")
             return
-        file_path = self.core.last_scanned_file
-        removed, msg = self.core.remove_bad_words_from_file(file_path)
-        print(msg)
+        last_scanned_file_path = self.core.last_scanned_file
+        removed_badword_count, clean_operation_status_message = self.core.remove_bad_words_from_file(last_scanned_file_path)
+        print(clean_operation_status_message)
         # Re-scan the file to update the UI with the cleaned results
-        self.UI_scan_image(file_path)
+        self.UI_scan_image(last_scanned_file_path)
 
     def on_click_add_good_word(self):
-        word = self.add_goodword_input.text().strip().lower()
-        if word:
-            success, message = self.core.add_word_to_list_file(word, WordListType.GOOD_WORDS)
-            if success:
+        new_good_word_entry = self.add_goodword_input.text().strip().lower()
+        if new_good_word_entry:
+            add_word_succeeded, add_word_status_message = self.core.add_word_to_list_file(new_good_word_entry, WordListType.GOOD_WORDS)
+            if add_word_succeeded:
                 self.add_goodword_input.clear()
                 self.UI_update_word_lists()
-                print(f"[UI] {message}")
+                print(f"[UI] {add_word_status_message}")
             else:
-                print(f"[UI] {message}")
+                print(f"[UI] {add_word_status_message}")
         else:
             print("[UI] No word entered to add to good word list.")
 
     def on_click_add_bad_word(self):
-        word = self.add_word_input.text().strip().lower()
-        if word:
-            success, message = self.core.add_word_to_list_file(word, WordListType.BAD_WORDS)
-            if success:
+        new_bad_word_entry = self.add_word_input.text().strip().lower()
+        if new_bad_word_entry:
+            add_word_succeeded, add_word_status_message = self.core.add_word_to_list_file(new_bad_word_entry, WordListType.BAD_WORDS)
+            if add_word_succeeded:
                 self.add_word_input.clear()
                 self.UI_update_word_lists()
                 self.UI_update_badword_label()
-                print(f"[UI] {message}")
+                print(f"[UI] {add_word_status_message}")
             else:
-                print(f"[UI] {message}")
+                print(f"[UI] {add_word_status_message}")
         else:
             print("[UI] No word entered to add to bad word list.")
 
     def UI_update_badword_label(self):
-        file_path = getattr(self.core, 'badword_file', None)
-        count = len(self.core.bad_words) if hasattr(self.core, 'bad_words') else 0
-        if file_path:
-            self.badword_label.setText(f"Loaded: {count} bad words from {os.path.basename(file_path)}")
+        badword_list_file_path = getattr(self.core, 'badword_file', None)
+        badword_entry_count = len(self.core.bad_words) if hasattr(self.core, 'bad_words') else 0
+        if badword_list_file_path:
+            self.badword_label.setText(f"Loaded: {badword_entry_count} bad words from {os.path.basename(badword_list_file_path)}")
         else:
-            self.badword_label.setText(f"No bad word list loaded")
-        print(f"[UI] Bad words file label updated: {file_path} ({count} words)")
+            self.badword_label.setText("No bad word list loaded")
+        print(f"[UI] Bad words file label updated: {badword_list_file_path} ({badword_entry_count} words)")
 
     def UI_rescan_last_file(self):
         """Helper method to rescan the last scanned file with the appropriate method based on file type."""
         if not self.core.last_scanned_file:
             return
         
-        file_path = self.core.last_scanned_file
-        if file_path.lower().endswith('.json'):
-            self.UI_scan_json(file_path)
+        last_scanned_file_path = self.core.last_scanned_file
+        if last_scanned_file_path.lower().endswith('.json'):
+            self.UI_scan_json(last_scanned_file_path)
         else:
-            self.UI_scan_image(file_path)
+            self.UI_scan_image(last_scanned_file_path)
 
-    def UI_on_unknown_word_double_clicked(self, item):
-        word = item.text().strip().lower()
-        success, message = self.core.add_word_to_list_file(word, WordListType.BAD_WORDS)
-        print(f"[UI] {message}")
+    def UI_on_unknown_word_double_clicked(self, unknown_word_list_item):
+        unknown_word_entry = unknown_word_list_item.text().strip().lower()
+        add_word_succeeded, add_word_status_message = self.core.add_word_to_list_file(unknown_word_entry, WordListType.BAD_WORDS)
+        print(f"[UI] {add_word_status_message}")
         # Rescan last file for immediate feedback
         self.UI_rescan_last_file()
 
-    def UI_on_bad_word_double_clicked(self, item):
+    def UI_on_bad_word_double_clicked(self, bad_word_list_item):
         # Move word from bad to good, update files, and re-scan current file
-        word = item.text().split(' (count:')[0].strip().lower()  # Remove count if present
-        success, message = self.core.move_word_between_lists(word, WordListType.BAD_WORDS, WordListType.GOOD_WORDS)
-        print(f"[UI] {message}")
+        bad_word_entry = bad_word_list_item.text().split(' (count:')[0].strip().lower()  # Remove count if present
+        move_word_succeeded, move_word_status_message = self.core.move_word_between_lists(bad_word_entry, WordListType.BAD_WORDS, WordListType.GOOD_WORDS)
+        print(f"[UI] {move_word_status_message}")
         # Rescan last file for immediate feedback
         self.UI_rescan_last_file()
 
-    def UI_on_unknown_word_right_click(self, pos):
-        item = self.unknownwords_list.itemAt(pos)
-        if item:
-            word = item.text().strip().lower()
-            success, message = self.core.add_word_to_list_file(word, WordListType.GOOD_WORDS)
-            print(f"[UI] {message}")
+    def UI_on_unknown_word_right_click(self, right_click_position):
+        unknown_word_list_item = self.unknownwords_list.itemAt(right_click_position)
+        if unknown_word_list_item:
+            unknown_word_entry = unknown_word_list_item.text().strip().lower()
+            add_word_succeeded, add_word_status_message = self.core.add_word_to_list_file(unknown_word_entry, WordListType.GOOD_WORDS)
+            print(f"[UI] {add_word_status_message}")
             # Rescan last file for immediate feedback
             self.UI_rescan_last_file()
 
-    def UI_update_word_lists(self, found_badwords=None, found_goodwords=None, found_unknownwords=None):
+    def UI_update_word_lists(self, found_badword_entries=None, found_goodword_entries=None, found_unknownword_entries=None):
         # Repopulate only the UI lists, not the underlying sets
         self.badwords_list.clear()
         self.goodwords_list.clear()
         self.unknownwords_list.clear()
-        if found_badwords:
-            for word in sorted(found_badwords):
-                self.badwords_list.addItem(word)
-        if found_goodwords:
-            for word in sorted(found_goodwords):
-                self.goodwords_list.addItem(word)
-        if found_unknownwords:
-            for word in sorted(found_unknownwords):
-                self.unknownwords_list.addItem(word)
+        if found_badword_entries:
+            for displayed_word_entry in sorted(found_badword_entries):
+                self.badwords_list.addItem(displayed_word_entry)
+        if found_goodword_entries:
+            for displayed_word_entry in sorted(found_goodword_entries):
+                self.goodwords_list.addItem(displayed_word_entry)
+        if found_unknownword_entries:
+            for displayed_word_entry in sorted(found_unknownword_entries):
+                self.unknownwords_list.addItem(displayed_word_entry)
         self.UI_update_goodword_count_label()
 
     def UI_update_goodword_count_label(self): #
-        count = len(self.core.good_words) if hasattr(self.core, 'good_words') else 0
-        file_path = getattr(self, 'goodword_file', None)
-        if not file_path:
-            file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "good_words.txt")
-        self.goodword_label.setText(f"Loaded: {count} good words from {os.path.basename(file_path)}")
-        print(f"[UI] Good words file label updated: {file_path} ({count} words)")
+        goodword_entry_count = len(self.core.good_words) if hasattr(self.core, 'good_words') else 0
+        goodword_list_file_path = getattr(self, 'goodword_file', None)
+        if not goodword_list_file_path:
+            goodword_list_file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "good_words.txt")
+        self.goodword_label.setText(f"Loaded: {goodword_entry_count} good words from {os.path.basename(goodword_list_file_path)}")
+        print(f"[UI] Good words file label updated: {goodword_list_file_path} ({goodword_entry_count} words)")
 
     def UI_reload_good_words_from_file(self):
-        good_words, file_path = self.core.load_word_list_from_file(WordListType.GOOD_WORDS)
-        self.goodword_file = file_path
-        if file_path:
-            self.goodword_label.setText(f"Loaded: {len(self.core.good_words)} good words from {os.path.basename(file_path)}")
+        loaded_good_word_entries, goodword_list_file_path = self.core.load_word_list_from_file(WordListType.GOOD_WORDS)
+        self.goodword_file = goodword_list_file_path
+        if goodword_list_file_path:
+            self.goodword_label.setText(f"Loaded: {len(self.core.good_words)} good words from {os.path.basename(goodword_list_file_path)}")
         else:
             self.goodword_label.setText("No good word list loaded")
-        print(f"[UI] Good words reloaded: {file_path} ({len(self.core.good_words)} words)")
+        print(f"[UI] Good words reloaded: {goodword_list_file_path} ({len(self.core.good_words)} words)")
         self.UI_update_word_lists()
 
     def UI_load_file_dialog(self): #
-        file_name, _ = QFileDialog.getOpenFileName(self, "Open File", "", "Images/JSON (*.jpg *.jpeg *.bmp *.png *.webp *.json)")
-        if file_name:
-            if file_name.lower().endswith((".jpg", ".jpeg", ".bmp", ".png", ".webp")):
-                self.UI_scan_image(file_name)
-            elif file_name.lower().endswith(".json"):
-                self.UI_scan_json(file_name)
+        selected_scan_file_name, _ = QFileDialog.getOpenFileName(self, "Open File", "", "Images/JSON (*.jpg *.jpeg *.bmp *.png *.webp *.json)")
+        if selected_scan_file_name:
+            if selected_scan_file_name.lower().endswith((".jpg", ".jpeg", ".bmp", ".png", ".webp")):
+                self.UI_scan_image(selected_scan_file_name)
+            elif selected_scan_file_name.lower().endswith(".json"):
+                self.UI_scan_json(selected_scan_file_name)
 
     def UI_load_badword_list_dialog(self):
-        file_name, _ = QFileDialog.getOpenFileName(self, "Open Bad Word List", "", "Text Files (*.txt)")
-        if file_name:
-            bad_words, file_path = self.core.load_word_list_from_file(WordListType.BAD_WORDS, file_name)
-            self.badword_file = file_path
+        selected_badword_list_file_name, _ = QFileDialog.getOpenFileName(self, "Open Bad Word List", "", "Text Files (*.txt)")
+        if selected_badword_list_file_name:
+            loaded_bad_word_entries, badword_list_file_path = self.core.load_word_list_from_file(WordListType.BAD_WORDS, selected_badword_list_file_name)
+            self.badword_file = badword_list_file_path
             self.UI_update_word_lists()
             self.UI_update_badword_label()
-            print(f"[UI] Loaded bad words from: {file_path} ({len(self.core.bad_words)} words)")
+            print(f"[UI] Loaded bad words from: {badword_list_file_path} ({len(self.core.bad_words)} words)")
 
     def UI_load_goodword_list_dialog(self):
-        file_name, _ = QFileDialog.getOpenFileName(self, "Open Good Word List", "", "Text Files (*.txt)")
-        if file_name:
-            good_words, file_path = self.core.load_word_list_from_file(WordListType.GOOD_WORDS, file_name)
-            self.good_words = good_words
-            self.goodword_file = file_path
-            self.goodword_label.setText(f"Loaded: {os.path.basename(file_path)} ({len(good_words)} good words)")
+        selected_goodword_list_file_name, _ = QFileDialog.getOpenFileName(self, "Open Good Word List", "", "Text Files (*.txt)")
+        if selected_goodword_list_file_name:
+            loaded_good_word_entries, goodword_list_file_path = self.core.load_word_list_from_file(WordListType.GOOD_WORDS, selected_goodword_list_file_name)
+            self.good_words = loaded_good_word_entries
+            self.goodword_file = goodword_list_file_path
+            self.goodword_label.setText(f"Loaded: {os.path.basename(goodword_list_file_path)} ({len(loaded_good_word_entries)} good words)")
             self.UI_update_word_lists()
-            print(f"[UI] Loaded good words from: {file_path} ({len(good_words)} words)")
+            print(f"[UI] Loaded good words from: {goodword_list_file_path} ({len(loaded_good_word_entries)} words)")
+#endregion
 
+#region MAIN
 if __name__ == "__main__":
-    app = QApplication(sys.argv)
-    app.setStyleSheet(qdarkstyle.load_stylesheet_pyqt5())
-    window = BadWordScannerUI()
-    window.show()
-    sys.exit(app.exec_())
+    badword_scanner_app = QApplication(sys.argv)
+    badword_scanner_app.setStyleSheet(qdarkstyle.load_stylesheet_pyqt5())
+    badword_scanner_window = BadWordScannerUI()
+    badword_scanner_window.show()
+    sys.exit(badword_scanner_app.exec_())
+#endregion
