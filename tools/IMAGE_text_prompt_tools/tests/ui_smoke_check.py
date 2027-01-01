@@ -23,11 +23,15 @@ from PyQt5.QtWidgets import QApplication  # noqa: E402
 from PyQt5.QtCore import Qt  # noqa: E402
 
 import image_text_prompt_tools as prompt_tools_module  # noqa: E402
+import civitai_fixture_builder as fixture_builder  # noqa: E402
 
 FIXTURES_DIR = os.path.join(TESTS_DIR, "fixtures")
-DOOM_FIXTURE_PATH = os.path.join(FIXTURES_DIR, "RS7RA8WHAFF9CXYGJYNDW59WF0.jpg")
+NEWER_FIXTURE_PATH, _OLDER_FIXTURE_PATH = fixture_builder.ensure_synthetic_fixtures(FIXTURES_DIR)
 OUTPUT_DIR = os.path.join(TESTS_DIR, "ui_test_output")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+# distinctive made-up fragment embedded in the synthetic fixture prompt
+SYNTHETIC_FRAGMENT = fixture_builder.DEMO_NEWER_FRAGMENTS[0]
 
 
 def capture_window_screenshot(main_window, screenshot_name):
@@ -60,14 +64,14 @@ def main():
     capture_window_screenshot(main_window, "ui_01_initial.png")
 
     print("phase 2: load civitai jpg fixture")
-    main_window.load_image_file(DOOM_FIXTURE_PATH)
+    main_window.load_image_file(NEWER_FIXTURE_PATH)
     application.processEvents()
     check(
         main_window.extracted_generation_data["source"] == "jpeg-exif-civitai",
         "fixture extraction source is jpeg-exif-civitai",
     )
     check(
-        "DOOM UNMASKED" in main_window.prompt_edit_textbox.toPlainText(),
+        SYNTHETIC_FRAGMENT in main_window.prompt_edit_textbox.toPlainText(),
         "prompt edit area filled from extraction",
     )
     check(
@@ -81,18 +85,19 @@ def main():
     capture_window_screenshot(main_window, "ui_02_civitai_loaded.png")
 
     print("phase 3: combine a second prompt then balance")
+    fragment_count_before_copy = main_window.prompt_edit_textbox.toPlainText().count(SYNTHETIC_FRAGMENT)
     main_window.copy_extracted_into_work_area()
     application.processEvents()
     combined_text = main_window.prompt_edit_textbox.toPlainText()
     check(
-        combined_text.count("DOOM UNMASKED") == 2,
+        combined_text.count(SYNTHETIC_FRAGMENT) == fragment_count_before_copy * 2,
         "copy-to-area appended a second copy of the prompt",
     )
     main_window.run_balance_operation()
     application.processEvents()
     balanced_output = main_window.prompt_output_textbox.toPlainText()
     check(
-        balanced_output.count("DOOM UNMASKED") == 1,
+        balanced_output.count(SYNTHETIC_FRAGMENT) == 1,
         "balance removed the duplicate prompt segments",
     )
     capture_window_screenshot(main_window, "ui_03_balanced.png")
@@ -113,7 +118,7 @@ def main():
     # the convert writes <stem>_converted.png next to the source - work on a copy
     # in ui_test_output so the fixtures stay pristine
     working_jpg_copy = os.path.join(OUTPUT_DIR, "convert_working_copy.jpg")
-    shutil.copy2(DOOM_FIXTURE_PATH, working_jpg_copy)
+    shutil.copy2(NEWER_FIXTURE_PATH, working_jpg_copy)
     main_window.load_image_file(working_jpg_copy)
     application.processEvents()
     main_window.convert_jpg_to_png_with_metadata()
@@ -124,7 +129,7 @@ def main():
         reextracted = prompt_tools_module.extract_image_generation_data(converted_png_path)
         check(
             reextracted["source"] == "png-parameters"
-            and "DOOM UNMASKED" in reextracted["prompt"],
+            and SYNTHETIC_FRAGMENT in reextracted["prompt"],
             "converted png carries the full prompt in standard form",
         )
     capture_window_screenshot(main_window, "ui_04_converted.png")

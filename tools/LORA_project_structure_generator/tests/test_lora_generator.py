@@ -15,7 +15,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from lora_project_structure_generator import (
     find_lora_structure_model_files,
     load_lora_structure_info_file,
-    extract_lora_structure_prompt_from_image,
     parse_lora_structure_parameters_string,
     LORA_PROJECT_STRUCTURE_SD_PARSERS_AVAILABLE
 )
@@ -82,14 +81,14 @@ def test_load_info_file():
 
     with tempfile.TemporaryDirectory() as tmpdir:
         # Test 1: Base name convention (filename.civitai.info)
-        print("\n  Test 1: Base name convention (CFlux_-_Pixel.civitai.info)")
-        lora_path1 = Path(tmpdir, "CFlux_-_Pixel.safetensors")
+        print("\n  Test 1: Base name convention (Example_-_Style.civitai.info)")
+        lora_path1 = Path(tmpdir, "Example_-_Style.safetensors")
         lora_path1.touch()
 
-        info_path1 = Path(tmpdir, "CFlux_-_Pixel.civitai.info")
+        info_path1 = Path(tmpdir, "Example_-_Style.civitai.info")
         test_data1 = {
             "id": 12345,
-            "name": "CFlux Pixel",
+            "name": "Example Style",
             "images": [
                 {"url": "https://example.com/image1.png"}
             ]

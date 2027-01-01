@@ -1,9 +1,16 @@
+"""Manual diagnostic: negative-prompt field behavior across load/copy/balance.
+Uses the synthetic civitai fixture (made-up content, locally generated)."""
 import os, sys
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(TESTS_DIR))
+sys.path.insert(0, TESTS_DIR)
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtCore import Qt
 import image_text_prompt_tools as m
+import civitai_fixture_builder as fixture_builder
+
+fixture = os.path.join(TESTS_DIR, "fixtures", fixture_builder.NEWER_FIXTURE_FILENAME)
+fixture_builder.ensure_synthetic_fixtures(os.path.join(TESTS_DIR, "fixtures"))
 
 app = QApplication([])
 w = m.MainWindow()
@@ -11,7 +18,6 @@ w.setAttribute(Qt.WA_DontShowOnScreen)
 w.show()
 app.processEvents()
 
-fixture = os.path.join(TESTS_DIR, "fixtures", "RS7RA8WHAFF9CXYGJYNDW59WF0.jpg")
 w.load_image_file(fixture)
 app.processEvents()
 print("after load:")

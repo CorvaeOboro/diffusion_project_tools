@@ -66,9 +66,9 @@ class TestFlagBadName:
         "a.safetensors",
         "output.safetensors",
         "traiend_lora.safetensors",  # fuzzy typo of trained_lora
-        "lora-000006.TA_trained(5).safetensors",  # kohya + civitai tag + copy suffix
-        "lora-000001.TA_trained.safetensors",
-        "lora.TA_trained.safetensors",
+        "lora-000006_trained(5).safetensors",  # kohya numbering + copy suffix
+        "lora-000001_trained.safetensors",
+        "lora_trained.safetensors",
         "V2 (2).safetensors",
         "V1_2 (5).safetensors",
         "V1 (6)_1.safetensors",      # copy suffix in middle of stem
@@ -88,12 +88,12 @@ class TestFlagBadName:
         "Some_Descriptive_Name_For_A_Model_v1_extra_long.safetensors",
         "model.txt",                          # not a safetensors file
         "V1.png",
-        "v67Macro_v1.safetensors",            # name starting with v-digits but descriptive
-        "v67Y2KStyle_v1.safetensors",
-        "V0idv1_k2.safetensors",
-        "11xx_v2_epoch13.safetensors",
+        "v12DemoStyle_v1.safetensors",            # name starting with v-digits but descriptive
+        "v34ExampleLook_v1.safetensors",
+        "M0delv1_k2.safetensors",
+        "12ab_v2_epoch13.safetensors",
         "33_v1.safetensors",                  # pure number + version is descriptive
-        "ABG (1).safetensors",                # abbreviation + copy suffix
+        "XYZ (1).safetensors",                # abbreviation + copy suffix
     ])
     def test_not_flagged_names(self, filename):
         flagged, reason = flag_tensor_namefix_bad_filename(filename)

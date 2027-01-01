@@ -1,67 +1,65 @@
 """
-Expanded tests for image_text_prompt_tools.py - extraction against the real
-civitai jpg fixtures (copies of the two reference downloads) and UI-independent
-MainWindow behavior via a real offscreen QApplication.
+Expanded tests for image_text_prompt_tools.py - extraction against synthetic
+civitai-style jpeg fixtures (fully made-up content, generated locally by
+civitai_fixture_builder) and UI-independent MainWindow behavior via a real
+offscreen QApplication.
 """
 import os
 import sys
 
 import pytest
 
-TOOL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if TOOL_DIR not in sys.path:
-    sys.path.insert(0, TOOL_DIR)
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+TOOL_DIR = os.path.dirname(TESTS_DIR)
+for importable_dir in (TOOL_DIR, TESTS_DIR):
+    if importable_dir not in sys.path:
+        sys.path.insert(0, importable_dir)
 
 import image_text_prompt_tools as prompt_tools_module  # noqa: E402
+import civitai_fixture_builder as fixture_builder  # noqa: E402
 
-FIXTURES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
-DOOM_FIXTURE_PATH = os.path.join(FIXTURES_DIR, "RS7RA8WHAFF9CXYGJYNDW59WF0.jpg")
-FLESK_FIXTURE_PATH = os.path.join(FIXTURES_DIR, "54HG1PNXZNBEM5XYMAKHKDVMB0 (1).jpg")
+FIXTURES_DIR = os.path.join(TESTS_DIR, "fixtures")
+NEWER_FIXTURE_PATH, OLDER_FIXTURE_PATH = fixture_builder.ensure_synthetic_fixtures(FIXTURES_DIR)
 
-# fragments of the civitai gallery-page prompt for images/152457887 (user-verified)
-WEBPAGE_PROMPT_FRAGMENTS = [
-    "greatest deception in history",
-    "throne room in Castle Doom",
-    "crisp linework",
-    "sh1nstyl3",
-]
+# distinctive made-up phrases embedded in the synthetic prompt by the builder
+SYNTHETIC_PROMPT_FRAGMENTS = fixture_builder.DEMO_NEWER_FRAGMENTS
 
 
-# ==================== real civitai fixture extraction ====================
+# ==================== synthetic civitai fixture extraction ====================
 
 def test_fixture_files_exist():
-    assert os.path.isfile(DOOM_FIXTURE_PATH), "copy ref jpgs into tests/fixtures"
-    assert os.path.isfile(FLESK_FIXTURE_PATH), "copy ref jpgs into tests/fixtures"
+    assert os.path.isfile(NEWER_FIXTURE_PATH), "synthetic newer fixture missing"
+    assert os.path.isfile(OLDER_FIXTURE_PATH), "synthetic older fixture missing"
 
 
-def test_extract_doom_fixture_full_prompt():
-    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+def test_extract_newer_fixture_full_prompt():
+    extracted = prompt_tools_module.extract_image_generation_data(NEWER_FIXTURE_PATH)
     assert extracted["source"] == "jpeg-exif-civitai"
     assert len(extracted["prompt"]) > 2900, "prompt must not be truncated"
-    for fragment in WEBPAGE_PROMPT_FRAGMENTS:
-        assert fragment in extracted["prompt"], f"missing webpage fragment {fragment!r}"
+    for fragment in SYNTHETIC_PROMPT_FRAGMENTS:
+        assert fragment in extracted["prompt"], f"missing prompt fragment {fragment!r}"
 
 
-def test_extract_doom_fixture_civitai_json():
-    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+def test_extract_newer_fixture_civitai_json():
+    extracted = prompt_tools_module.extract_image_generation_data(NEWER_FIXTURE_PATH)
     civitai_metadata = extracted["civitai_metadata"]
     assert civitai_metadata is not None
-    assert civitai_metadata["seed"] == 1816289435
-    assert civitai_metadata["steps"] == 15
-    assert "DOOM UNMASKED" in civitai_metadata["prompt"]
+    assert civitai_metadata["seed"] == fixture_builder.DEMO_NEWER_SEED
+    assert civitai_metadata["steps"] == fixture_builder.DEMO_NEWER_STEPS
+    assert fixture_builder.DEMO_NEWER_FRAGMENTS[0] in civitai_metadata["prompt"]
 
 
-def test_extract_flesk_fixture():
-    extracted = prompt_tools_module.extract_image_generation_data(FLESK_FIXTURE_PATH)
+def test_extract_older_fixture():
+    extracted = prompt_tools_module.extract_image_generation_data(OLDER_FIXTURE_PATH)
     assert extracted["source"] == "jpeg-exif-civitai"
-    assert extracted["prompt"].startswith("F L E S K")
-    assert extracted["civitai_metadata"]["seed"] == 2082393239
+    assert extracted["prompt"].startswith(fixture_builder.DEMO_OLDER_SPACED_TITLE)
+    assert extracted["civitai_metadata"]["seed"] == fixture_builder.DEMO_OLDER_SEED
 
 
 def test_extract_fixture_named_resources():
     """the 'Civitai resources' array carries real model names/versions/weights -
     the metadata json's own resources only have anonymous modelVersionIds."""
-    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+    extracted = prompt_tools_module.extract_image_generation_data(NEWER_FIXTURE_PATH)
     resources_list = extracted["civitai_resources"]
     assert len(resources_list) == 4
     resource_types = [resource_entry["type"] for resource_entry in resources_list]
@@ -73,16 +71,16 @@ def test_extract_fixture_named_resources():
 
 
 def test_extract_fixture_params_tail():
-    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+    extracted = prompt_tools_module.extract_image_generation_data(NEWER_FIXTURE_PATH)
     assert extracted["params_tail"].startswith("Steps: 15")
     assert "Sampler: euler" in extracted["params_tail"]
 
 
 def test_extract_fixture_raw_text_is_plaintext():
     """the utf-16be decode must produce clean text - no null bytes or garbage prefix"""
-    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+    extracted = prompt_tools_module.extract_image_generation_data(NEWER_FIXTURE_PATH)
     assert "\x00" not in extracted["raw_text"]
-    assert extracted["raw_text"].lstrip().startswith("DOOM UNMASKED")
+    assert extracted["raw_text"].lstrip().startswith("DEMO IMAGE")
 
 
 # ==================== convert pipeline round-trip ====================
@@ -93,7 +91,7 @@ def test_convert_roundtrip_png_carrying_parameters(tmp_path):
     from PIL import Image
     from PIL.PngImagePlugin import PngInfo
 
-    extracted = prompt_tools_module.extract_image_generation_data(DOOM_FIXTURE_PATH)
+    extracted = prompt_tools_module.extract_image_generation_data(NEWER_FIXTURE_PATH)
     composed_parameters = prompt_tools_module.build_a1111_parameters_text(
         extracted["prompt"], extracted["negative_prompt"], extracted["params_tail"]
     )
@@ -105,7 +103,7 @@ def test_convert_roundtrip_png_carrying_parameters(tmp_path):
 
     reextracted = prompt_tools_module.extract_image_generation_data(str(converted_png_path))
     assert reextracted["source"] == "png-parameters"
-    for fragment in WEBPAGE_PROMPT_FRAGMENTS:
+    for fragment in SYNTHETIC_PROMPT_FRAGMENTS:
         assert fragment in reextracted["prompt"]
     assert "Steps: 15" in reextracted["raw_text"]
 
@@ -130,10 +128,10 @@ def main_window(qt_application):
 
 
 def test_window_loads_civitai_jpg_and_fills_fields(main_window):
-    main_window.load_image_file(DOOM_FIXTURE_PATH)
+    main_window.load_image_file(NEWER_FIXTURE_PATH)
     assert main_window.extracted_generation_data["source"] == "jpeg-exif-civitai"
     prompt_in_edit_area = main_window.prompt_edit_textbox.toPlainText()
-    assert "DOOM UNMASKED" in prompt_in_edit_area
+    assert fixture_builder.DEMO_NEWER_FRAGMENTS[0] in prompt_in_edit_area
     assert "civitai" in main_window.metadata_source_label.text()
 
 
@@ -142,7 +140,7 @@ def test_window_copy_to_area_no_leading_comma(main_window):
     comma when the work area was empty."""
     main_window.prompt_edit_textbox.setPlainText("")
     main_window.extracted_generation_data = prompt_tools_module.extract_image_generation_data(
-        DOOM_FIXTURE_PATH
+        NEWER_FIXTURE_PATH
     )
     main_window.copy_extracted_into_work_area()
     combined_text = main_window.prompt_edit_textbox.toPlainText()
@@ -153,12 +151,12 @@ def test_window_copy_to_area_no_leading_comma(main_window):
 def test_window_copy_to_area_appends(main_window):
     main_window.prompt_edit_textbox.setPlainText("existing segment")
     main_window.extracted_generation_data = prompt_tools_module.extract_image_generation_data(
-        DOOM_FIXTURE_PATH
+        NEWER_FIXTURE_PATH
     )
     main_window.copy_extracted_into_work_area()
     combined_text = main_window.prompt_edit_textbox.toPlainText()
     assert combined_text.startswith("existing segment")
-    assert "DOOM UNMASKED" in combined_text
+    assert fixture_builder.DEMO_NEWER_FRAGMENTS[0] in combined_text
 
 
 def test_window_simplify_button_flow(main_window):
@@ -179,14 +177,12 @@ def test_window_second_load_refreshes_work_area(main_window):
     to show the new image, not silently keep the old image's prompts (the exact
     bug reported: 'kept the older in the lower area, like its compounding').
     COPY TO AREA is the explicit combine mechanism."""
-    doom_path = DOOM_FIXTURE_PATH
-    flesk_path = FLESK_FIXTURE_PATH
-    main_window.load_image_file(flesk_path)
-    assert "F L E S K" in main_window.prompt_edit_textbox.toPlainText()
-    main_window.load_image_file(doom_path)
+    main_window.load_image_file(OLDER_FIXTURE_PATH)
+    assert fixture_builder.DEMO_OLDER_SPACED_TITLE in main_window.prompt_edit_textbox.toPlainText()
+    main_window.load_image_file(NEWER_FIXTURE_PATH)
     refreshed_text = main_window.prompt_edit_textbox.toPlainText()
-    assert "DOOM UNMASKED" in refreshed_text
-    assert "F L E S K" not in refreshed_text
+    assert fixture_builder.DEMO_NEWER_FRAGMENTS[0] in refreshed_text
+    assert fixture_builder.DEMO_OLDER_SPACED_TITLE not in refreshed_text
 
 
 def test_window_load_image_without_metadata_clears_fields(main_window, tmp_path):
@@ -194,7 +190,7 @@ def test_window_load_image_without_metadata_clears_fields(main_window, tmp_path)
     not leave the previous image's prompts looking like they belong to it"""
     from PIL import Image
 
-    main_window.load_image_file(DOOM_FIXTURE_PATH)
+    main_window.load_image_file(NEWER_FIXTURE_PATH)
     assert main_window.prompt_edit_textbox.toPlainText().strip()
 
     plain_png_path = tmp_path / "plain.png"

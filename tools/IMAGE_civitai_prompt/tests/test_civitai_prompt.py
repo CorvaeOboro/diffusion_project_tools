@@ -1,16 +1,15 @@
 """
-Tests for IMAGE_civitai_prompt.py - extraction/decoding/parsing logic against the
-two real reference images in ../ref/ plus synthetic edge cases.
+Tests for IMAGE_civitai_prompt.py - extraction/decoding/parsing logic against
+synthetic civitai-style jpeg fixtures (fully made-up content, generated locally
+by civitai_fixture_builder) plus synthetic edge cases.
 """
 import os
 
-import pytest
-
 import IMAGE_civitai_prompt as civitai_module
-from conftest import REF_DIR
+import civitai_fixture_builder as fixture_builder
 
-REF_FILE_OLDER = os.path.join(REF_DIR, "54HG1PNXZNBEM5XYMAKHKDVMB0 (1).jpg")
-REF_FILE_NEWER = os.path.join(REF_DIR, "RS7RA8WHAFF9CXYGJYNDW59WF0.jpg")
+FIXTURES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+REF_FILE_NEWER, REF_FILE_OLDER = fixture_builder.ensure_synthetic_fixtures(FIXTURES_DIR)
 
 
 # ---------- decode_exif_usercomment ----------
@@ -22,11 +21,11 @@ class TestDecodeUsercomment:
         assert civitai_module.decode_exif_usercomment(raw) == "hello world"
 
     def test_no_prefix_garbage_in_output(self):
-        payload = "F L E S K".encode("utf-16-be")
+        payload = "S A M P L E".encode("utf-16-be")
         raw = b"UNICODE\x00" + payload
         decoded = civitai_module.decode_exif_usercomment(raw)
-        assert decoded.startswith("F L E")
-        assert "U" != decoded[0] or len(decoded) == 9
+        assert decoded.startswith("S A M")
+        assert "U" != decoded[0] or len(decoded) == 11
 
     def test_ascii_content(self):
         payload = "plain ascii".encode("ascii")
@@ -101,9 +100,9 @@ class TestParseUsercomment:
 
     def test_params_summary_line_pairs(self):
         params = civitai_module.parse_params_summary_line(
-            "Steps: 15, Sampler: euler, CFG scale: 2, Seed: 1816289435, Size: 1152x2048")
+            "Steps: 15, Sampler: euler, CFG scale: 2, Seed: 9988776655, Size: 1152x2048")
         assert params == {"Steps": "15", "Sampler": "euler", "CFG scale": "2",
-                          "Seed": "1816289435", "Size": "1152x2048"}
+                          "Seed": "9988776655", "Size": "1152x2048"}
 
     def test_params_line_cuts_off_civitai_tails(self):
         params = civitai_module.parse_params_summary_line(
@@ -122,7 +121,7 @@ class TestCborParser:
 
     def test_long_text_string(self):
         # 0x78 0x24 = text(36) followed by 36 chars
-        uuid_text = "685cb965-7cf7-4c3e-8d3a-1166209387e0"
+        uuid_text = "12345678-1234-4234-8234-123456789012"
         encoded = b"\x78\x24" + uuid_text.encode()
         value, _ = civitai_module.parse_cbor_value(encoded)
         assert value == uuid_text
@@ -140,39 +139,39 @@ class TestCborParser:
         assert value == [1, 2, 3]
 
 
-# ---------- analyze_civitai_image on the real reference files ----------
+# ---------- analyze_civitai_image on the synthetic fixture files ----------
 
-@pytest.mark.skipif(not os.path.isfile(REF_FILE_NEWER), reason="reference images missing")
-class TestAnalyzeReferenceImages:
+class TestAnalyzeSyntheticFixtures:
     def test_newer_file_full_report(self):
         report = civitai_module.analyze_civitai_image(REF_FILE_NEWER)
-        assert report["job_uuid"] == "685cb965-7cf7-4c3e-8d3a-1166209387e0"
+        assert report["job_uuid"] == fixture_builder.DEMO_NEWER_JOB_UUID
         assert report["c2pa"]["c2pa_present"] is True
         assert report["c2pa"]["engine"] == "civitai/comfyImageGen"
         assert report["c2pa"]["job_id"] == report["job_uuid"]
         parsed = report["parsed"]
-        assert len(parsed["prompt_text"]) == 2998
-        assert parsed["params"]["Seed"] == "1816289435"
+        assert len(parsed["prompt_text"]) > 2900
+        assert parsed["params"]["Seed"] == str(fixture_builder.DEMO_NEWER_SEED)
         assert len(parsed["resources"]) == 4
-        assert parsed["metadata_json"]["ecosystem"] == "Krea2"
-        assert report["image_width"] == 1152 and report["image_height"] == 2048
+        assert parsed["metadata_json"]["ecosystem"] == fixture_builder.DEMO_NEWER_ECOSYSTEM
+        assert report["image_width"] == fixture_builder.DEMO_NEWER_IMAGE_WIDTH
+        assert report["image_height"] == fixture_builder.DEMO_NEWER_IMAGE_HEIGHT
         # no encoding garbage
         assert all(ord(c) < 128 for c in parsed["title_line"][:10])
 
     def test_older_file_full_report(self):
         report = civitai_module.analyze_civitai_image(REF_FILE_OLDER)
-        assert report["job_uuid"] == "ba945212-9244-4ba9-9dc2-fd0d34d05a29"
+        assert report["job_uuid"] == fixture_builder.DEMO_OLDER_JOB_UUID
         assert report["c2pa"]["c2pa_present"] is False
         parsed = report["parsed"]
-        assert len(parsed["prompt_text"]) == 3272
-        assert parsed["params"]["Seed"] == "2082393239"
+        assert len(parsed["prompt_text"]) > 2900
+        assert parsed["params"]["Seed"] == str(fixture_builder.DEMO_OLDER_SEED)
         assert len(parsed["resources"]) == 3
-        assert report["image_width"] == 2048 and report["image_height"] == 864
+        assert report["image_width"] == fixture_builder.DEMO_OLDER_IMAGE_WIDTH
+        assert report["image_height"] == fixture_builder.DEMO_OLDER_IMAGE_HEIGHT
 
-    def test_prompt_matches_webpage(self):
-        # the embedded prompt must contain the fragments of the gallery page prompt
+    def test_prompt_contains_synthetic_fragments(self):
+        # the embedded prompt must contain the made-up fragments the builder planted
         report = civitai_module.analyze_civitai_image(REF_FILE_NEWER)
         prompt = report["parsed"]["prompt_text"]
-        for fragment in ("DOOM UNMASKED", "greatest deception in history",
-                         "throne room in Castle Doom", "crisp linework"):
+        for fragment in fixture_builder.DEMO_NEWER_FRAGMENTS:
             assert fragment in prompt

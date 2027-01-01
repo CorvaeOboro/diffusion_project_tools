@@ -14,7 +14,7 @@ def test_lora_tag_injection():
     print("TEST: LoRA Tag Injection")
     print("="*80)
 
-    lora_name = "CFlux_-_Pixel"
+    lora_name = "Example_-_Style"
 
     # Test 1: Prompt without LoRA tag - should add it
     print("\n--- Test 1: Prompt without LoRA tag ---")
@@ -22,18 +22,18 @@ def test_lora_tag_injection():
     result1 = ensure_lora_structure_tag_in_prompt(prompt1, lora_name)
     print(f"Input:  {prompt1}")
     print(f"Output: {result1}")
-    assert "<lora:CFlux_-_Pixel:0.8>" in result1
-    assert result1.endswith("<lora:CFlux_-_Pixel:0.8>")
+    assert "<lora:Example_-_Style:0.8>" in result1
+    assert result1.endswith("<lora:Example_-_Style:0.8>")
     print("[OK] LoRA tag added correctly")
 
     # Test 2: Prompt already has LoRA tag - should not duplicate
     print("\n--- Test 2: Prompt already has LoRA tag ---")
-    prompt2 = "beautiful landscape, <lora:CFlux_-_Pixel:1.0>, detailed"
+    prompt2 = "beautiful landscape, <lora:Example_-_Style:1.0>, detailed"
     result2 = ensure_lora_structure_tag_in_prompt(prompt2, lora_name)
     print(f"Input:  {prompt2}")
     print(f"Output: {result2}")
     assert result2 == prompt2
-    assert result2.count("<lora:CFlux_-_Pixel:") == 1
+    assert result2.count("<lora:Example_-_Style:") == 1
     print("[OK] Existing LoRA tag preserved, no duplication")
 
     # Test 3: Empty prompt - should just add LoRA tag
@@ -42,7 +42,7 @@ def test_lora_tag_injection():
     result3 = ensure_lora_structure_tag_in_prompt(prompt3, lora_name)
     print(f"Input:  '{prompt3}'")
     print(f"Output: {result3}")
-    assert result3 == "<lora:CFlux_-_Pixel:0.8>"
+    assert result3 == "<lora:Example_-_Style:0.8>"
     print("[OK] LoRA tag added to empty prompt")
 
     # Test 4: Prompt with different LoRA - should add this one too
@@ -51,14 +51,14 @@ def test_lora_tag_injection():
     result4 = ensure_lora_structure_tag_in_prompt(prompt4, lora_name)
     print(f"Input:  {prompt4}")
     print(f"Output: {result4}")
-    assert "<lora:CFlux_-_Pixel:0.8>" in result4
+    assert "<lora:Example_-_Style:0.8>" in result4
     assert "<lora:another_lora:0.5>" in result4
     assert result4.count("<lora:") == 2
     print("[OK] Additional LoRA tag added correctly")
 
     # Test 5: Case insensitive check
     print("\n--- Test 5: Case insensitive check ---")
-    prompt5 = "beautiful art, <LORA:cflux_-_pixel:0.9>, amazing"
+    prompt5 = "beautiful art, <LORA:example_-_style:0.9>, amazing"
     result5 = ensure_lora_structure_tag_in_prompt(prompt5, lora_name)
     print(f"Input:  {prompt5}")
     print(f"Output: {result5}")
@@ -82,7 +82,7 @@ def test_lora_tag_injection():
     result7 = ensure_lora_structure_tag_in_prompt(prompt7, lora_name, default_strength=1.2)
     print(f"Input:  {prompt7}")
     print(f"Output: {result7}")
-    assert "<lora:CFlux_-_Pixel:1.2>" in result7
+    assert "<lora:Example_-_Style:1.2>" in result7
     print("[OK] Custom strength applied correctly")
 
     print("\n" + "="*80)

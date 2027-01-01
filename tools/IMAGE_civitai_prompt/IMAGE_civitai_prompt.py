@@ -17,7 +17,7 @@ for example downloaded form civitai generated .jpg images .
     4. C2PA manifest (newer files) - a signed provenance manifest whose
        com.civitai.info assertion carries the engine ('civitai/comfyImageGen')
        and the generation jobId
-    5. The filename itself (e.g. 'RS7RA8WHAFF9CXYGJYNDW59WF0.jpg') is the
+    5. The filename itself (e.g. 'EXAMPLE1BLOB2KEY3FILENAME4ABCD.jpg') is the
        generation job's result blob key
 
 VERSION::20261217
@@ -210,7 +210,7 @@ def extract_c2pa_civitai_info(image_path: str) -> dict:
 
 def parse_params_summary_line(summary_line: str) -> dict:
     """Parse the A1111-style tail line:
-    'Steps: 15, Sampler: euler, CFG scale: 2, Seed: 1816289435, Size: 1152x2048, ...'"""
+    'Steps: 15, Sampler: euler, CFG scale: 2, Seed: 1234567890, Size: 1152x2048, ...'"""
     parsed_params = {}
     # the line may continue into 'Civitai resources:...' - cut structured tails off first
     plain_part = re.split(r",?\s*Civitai (?:resources|metadata):", summary_line)[0]

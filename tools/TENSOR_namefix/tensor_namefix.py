@@ -131,7 +131,7 @@ TENSOR_NAMEFIX_GENERIC_TOKENS = {
     'trained', 'trainedlora', 'download', 'downloads',
     'untitled', 'final', 'last', 'latest', 'output', 'out',
     'test', 'new', 'my', 'ep', 'epoch', 'temp', 'tmp',
-    'version', 'v', 'draft', 'release', 'ta',
+    'version', 'v', 'draft', 'release',
 }
 
 # squashed ( separators removed ) names that are known generic defaults

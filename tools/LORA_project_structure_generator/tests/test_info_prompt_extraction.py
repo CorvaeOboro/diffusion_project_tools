@@ -2,9 +2,6 @@
 Test script to verify prompt extraction from .civitai.info files
 """
 
-import json
-import tempfile
-from pathlib import Path
 
 def test_info_prompt_extraction():
     """Test extracting prompts from info file metadata."""
@@ -14,8 +11,8 @@ def test_info_prompt_extraction():
 
     # Create sample info data matching Civitai format
     sample_info = {
-        "id": 728297,
-        "name": "CFlux - Pixel",
+        "id": 111222,
+        "name": "Example - Style",
         "images": [
             {
                 "url": "https://image.civitai.com/example1.jpeg",
@@ -24,9 +21,9 @@ def test_info_prompt_extraction():
                 "height": 1216,
                 "meta": {
                     "Size": "832x1216",
-                    "seed": 2474910753,
+                    "seed": 12345678,
                     "steps": 25,
-                    "prompt": "Pixelart, skindentation, 1boy, beard, eyepatch, white hair, scowl, raven, barbarian, fur trim, armor, serious, throne",
+                    "prompt": "pixel art style, simple landscape, clean lines",
                     "sampler": "Undefined",
                     "cfgScale": 3.5,
                     "clipSkip": 2
@@ -69,7 +66,7 @@ def test_info_prompt_extraction():
 
         # Verify extraction worked
         assert prompt, f"Failed to extract prompt from image {idx}"
-        print(f"[OK] Successfully extracted prompt")
+        print("[OK] Successfully extracted prompt")
 
     print("\n" + "="*80)
     print("[OK] ALL TESTS PASSED")

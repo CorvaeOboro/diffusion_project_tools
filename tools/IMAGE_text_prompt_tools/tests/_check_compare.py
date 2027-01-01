@@ -1,15 +1,23 @@
+"""Manual diagnostic: compare this tool's extraction against the standalone
+IMAGE_civitai_prompt tool over the synthetic civitai fixtures (made-up content,
+locally generated). Paths are repo-relative."""
 import os, sys
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+TOOLS_ROOT = os.path.dirname(os.path.dirname(TESTS_DIR))
 sys.path.insert(0, os.path.dirname(TESTS_DIR))
-sys.path.insert(0, r"D:\CODE\SD_PROJECT_TOOLS\tools\IMAGE_civitai_prompt")
+sys.path.insert(0, os.path.join(TOOLS_ROOT, "IMAGE_civitai_prompt"))
+sys.path.insert(0, TESTS_DIR)
 import image_text_prompt_tools as m
 import IMAGE_civitai_prompt as civ
+import civitai_fixture_builder as fixture_builder
 
-REF = r"D:\CODE\SD_PROJECT_TOOLS\tools\IMAGE_civitai_prompt\ref"
-for fn in sorted(os.listdir(REF)):
+fixtures_dir = os.path.join(TESTS_DIR, "fixtures")
+fixture_builder.ensure_synthetic_fixtures(fixtures_dir)
+
+for fn in sorted(os.listdir(fixtures_dir)):
     if not fn.lower().endswith(".jpg"):
         continue
-    p = os.path.join(REF, fn)
+    p = os.path.join(fixtures_dir, fn)
     print("="*60)
     print(fn)
     mine = m.extract_image_generation_data(p)
