@@ -3,7 +3,10 @@
 Test suite for `tools/VIDEO_cursor_removal.py`, a Tkinter GUI for detecting, tracking,
 masking, and inpainting cursors in video footage.
 
-**40 tests** across 4 modules, covering the tool's non-GUI logic.
+**140 tests** across 8 modules: pure logic, static source checks, and end-to-end runs of the
+app (hidden Tk window) on synthetic footage generated fresh inside each test.
+
+Run from the tool folder: `python -m pytest tests -q` (~20 s).
 
 ---
 
@@ -136,20 +139,46 @@ No real video files are needed, keeping tests fast and portable.
 
 ---
 
+### conftest.py - Synthetic media (`SYNTHMEDIA` region)
+
+`synthetic_project` builds a new project per test in `tmp_path`: a lossless FFV1 `screen.avi`
+(160x120, 24 frames, static textured background, a 20x20 cursor sprite moving on a known path,
+hidden on frames 8-11) plus `cursor/` with three cursor samples, which `open_video()` auto-loads.
+Tests compare results against the known cursor positions and the clean background.
+
+### test_app_pipeline.py - End-to-end app workflow
+
+Drives the real `VideoCursorRemovalApp` (file dialogs and message boxes monkeypatched).
+Background tasks run on their worker thread while the test runs the real Tk `mainloop()`
+(workers read Tk variables, which tkinter only allows inside the main loop); the log is
+checked for swallowed worker tracebacks.
+
+| Class | Covers |
+|-------|--------|
+| `TestOpenVideo` | metadata, sample auto-load, first render, workflow hint, folder without samples |
+| `TestDetection` | every visible frame detected at the right bbox, hidden frames rejected, downscaled detection, ROI search from `prev_bbox` / last UI detection |
+| `TestBackgroundTasks` | task progress/cancel/failure reporting, detections.jsonl + no-detection list, retry pass, masks, Telea and temporal inpaint, temporal hole fallback, exports, tracking, harvesting |
+| `TestReviewActions` | mark good / toggle / good run / all review good, persistence, wrong-box right-click and `B`, left-click sample, thumbnail removal |
+| `TestPreviewAndTimeline` | all four preview modes, async live detection, fast render, every timeline lane, scrubbing, time readout, frame entry, progress summary, mask overlay video |
+| `TestProxyAndSettings` | preview proxy build and use, proxy off, GPU fallback, advanced panel, wheel resize |
+| `TestTrueform` | trueform build from varied samples and its use for masks, preset crops |
+
+### test_static_integrity.py - Source checks
+
+Parses the tool's source to catch rename accidents without running it: library attributes
+that don't exist (`np.aligned_stack`), `self.x` read but never assigned, keyword arguments a
+local function doesn't accept, invalid Tk `anchor=`/`sticky=` strings, timeline lane keys,
+and the `#region` style rules (ALL CAPS, max 9 chars, balanced, no old banners).
+
+---
+
 ## What Is NOT Tested
 
 | Component | Why not tested | Lines in tool |
 |-----------|---------------|---------------|
-| `VideoCursorRemovalApp` (main class) | Requires `tk.Tk()` root window and display server | ~2000 |
-| `GpuTemplateMatcher` | Requires CUDA-capable GPU; mirrors `MultiScaleTemplateMatcher` logic | ~60 |
-| `_build_ui()` | Tkinter widget creation - platform-dependent, fragile | ~130 |
-| `_read_and_show()` | 180-line megamethod touching UI, detection, mask, and display state | ~180 |
-| Trueform learning pipeline | Requires multi-frame cursor samples and ECC alignment | ~200 |
-| Temporal inpainting | Requires scene similarity scoring across multiple frames | ~100 |
-| JSONL persistence | Append-only detection cache I/O - could be tested but low bug risk | ~80 |
-
-The boundary is: **if it needs `tk.Tk()` or a running app instance, we don't test it.**
-Pure functions and self-contained classes are in scope. See `notes/project_structure_decisions.md` (section)5.
+| `GpuTemplateMatcher` detection | Requires a CUDA-capable GPU (only the CPU fallback is tested) | ~60 |
+| Real mouse/keyboard input and on-screen layout | The test window is withdrawn; handlers are called with synthetic events | - |
+| Playback timing (`_update_loop`) | Wall-clock driven; not deterministic | ~30 |
 
 ---
 
@@ -164,6 +193,7 @@ now serve as **regression guards** for those fixes:
 | `prev_frame()` double-decrement - skipped a frame every call | Removed second decrement line | `test_read_frame_out_of_bounds_negative` (boundary behavior) |
 | `any` used instead of `Any` in type hints | Import `Any` from typing | (caught by mypy, not pytest) |
 | Orientation binning `% 180` with 360 deg checks | Fixed bin boundaries | (logic fix, not directly testable without trueform samples) |
+| Code-style rename damage: `os.path` -> `os.video_path`, `np.stack`/`np.cov` renamed, Tk option strings and kwargs renamed, task/lane/cache dict keys out of sync, `inpaint_frame` old kwargs, lost last-detection ROI | Restored | `test_static_integrity.py`, `test_app_pipeline.py` (each fix verified by re-injecting the bug) |
 
 ---
 
@@ -172,8 +202,9 @@ now serve as **regression guards** for those fixes:
 When adding new tests to this suite:
 
 1. **Identify the function/class** in `tools/VIDEO_cursor_removal.py`
-2. **Check if it needs `tk.Tk()`** - if yes, skip it (document in "What Is NOT Tested")
+2. **Check if it needs the app** - if yes, use the `cursor_app` / `detected_app` / `masked_app` fixtures in `test_app_pipeline.py`
 3. **Create or extend** a `test_{component}.py` file
 4. **Import directly**: `from tools.VIDEO_cursor_removal import {function_or_class}`
 5. **Use structured test data** - gradient patches, random noise with seeds, not uniform arrays
-6. **Run**: `python -m pytest tools/VIDEO_cursor_removal/tests/ -v`
+6. **Generate data inside the test** - extend `synthetic_project` rather than committing media files
+7. **Run**: `python -m pytest tools/VIDEO_cursor_removal/tests/ -v`

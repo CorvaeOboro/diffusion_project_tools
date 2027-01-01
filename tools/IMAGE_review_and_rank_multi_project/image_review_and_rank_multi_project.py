@@ -100,7 +100,7 @@ class MainWindow(QMainWindow):
         self.image_review_project_folder_path = os.getcwd()
         self.middle_folder_name = ''
         self.excluded_category_names = []
-        self.excluded_item_name_prefix = '00_'
+        self.excluded_item_name_prefix = '00_a'
         self.default_font_size_px = 12
         self.image_thumbnail_width_px = 200
         self.image_thumbnail_height_px = 200

@@ -2,15 +2,12 @@
 Tests for image_icon_generator.py:
 - emoji_codepoints
 - golden_trio_default
-- TOOL_EMOJIS constant
-- Constants (ICON_OUTPUT_DIR, DEFAULT_SIZE, etc.)
+- ICON_GENERATOR_TOOL_EMOJIS constant
+- Constants (ICON_GENERATOR_OUTPUT_DIR, ICON_GENERATOR_DEFAULT_SIZE_PX, etc.)
 """
 import os
 import sys
 import types
-import pytest
-
-
 from unittest.mock import MagicMock
 
 # Mock tkinter before import
@@ -25,11 +22,11 @@ sys.modules.setdefault('PIL.ImageTk', MagicMock())
 from image_icon_generator import (
     emoji_codepoints,
     golden_trio_default,
-    TOOL_EMOJIS,
-    ICON_OUTPUT_DIR,
-    DEFAULT_SIZE,
-    SHOW_TOOL_EMOJIS,
-    DEBUG_MODE,
+    ICON_GENERATOR_TOOL_EMOJIS,
+    ICON_GENERATOR_OUTPUT_DIR,
+    ICON_GENERATOR_DEFAULT_SIZE_PX,
+    ICON_GENERATOR_SHOW_TOOL_EMOJIS,
+    ICON_GENERATOR_DEBUG_MODE,
 )
 
 
@@ -87,22 +84,22 @@ class TestGoldenTrioDefault:
 
 class TestConstants:
     def test_icon_output_dir(self):
-        assert os.path.isabs(ICON_OUTPUT_DIR)
-        assert ICON_OUTPUT_DIR.endswith('icons')
+        assert os.path.isabs(ICON_GENERATOR_OUTPUT_DIR)
+        assert ICON_GENERATOR_OUTPUT_DIR.endswith('icons')
 
     def test_default_size(self):
-        assert DEFAULT_SIZE == 128
+        assert ICON_GENERATOR_DEFAULT_SIZE_PX == 128
 
     def test_show_tool_emojis(self):
-        assert SHOW_TOOL_EMOJIS is True
+        assert ICON_GENERATOR_SHOW_TOOL_EMOJIS is True
 
     def test_debug_mode(self):
-        assert DEBUG_MODE is False
+        assert ICON_GENERATOR_DEBUG_MODE is False
 
     def test_tool_emojis_has_entries(self):
-        assert len(TOOL_EMOJIS) > 0
+        assert len(ICON_GENERATOR_TOOL_EMOJIS) > 0
 
     def test_tool_emojis_contains_known_tools(self):
-        assert 'video_combine.py' in TOOL_EMOJIS
-        assert 'tensor_tools_all.py' in TOOL_EMOJIS
-        assert 'image_editor_layered.py' in TOOL_EMOJIS
+        assert 'video_combine.py' in ICON_GENERATOR_TOOL_EMOJIS
+        assert 'tensor_tools_all.py' in ICON_GENERATOR_TOOL_EMOJIS
+        assert 'image_editor_layered.py' in ICON_GENERATOR_TOOL_EMOJIS

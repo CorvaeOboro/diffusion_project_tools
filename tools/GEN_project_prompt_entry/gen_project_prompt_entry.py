@@ -54,7 +54,7 @@ FEATURES TODO :
 - [ ] add a button to multiply the strength of anythig with strength over 1 , to reduce
 - [ ] add more "Simplify" prompt buttons such as = ( remove loras ) , deduplicate ( comma delimeter based)
 
-VERSION::20261216
+VERSION::20261219
 STATUS::working
 """
 
@@ -118,6 +118,7 @@ SECTION_TITLE_FG_COLOR = "#1e90ff"
 APP_BG_COLOR = "#121212"
 
 ENTRY_NAME_VALID_PATTERN = re.compile(r'^[\w\- ]+$')
+PARENT_FOLDER_NAVIGATION_ENTRY = ".."
 #endregion
 
 #region PROMPT
@@ -545,8 +546,8 @@ def configure_dark_theme_colors(ttk_style: ttk.Style):
 class ProjectPromptEntryApp(tk.Tk):
     """
     Tkinter app for editing per-item Stable Diffusion prompt .md files across a project.
-    Left: sibling/subfolder navigation panels. Center: scrollable item table with one row
-    per item (thumbnail + one small editor per prompt type). Right: large editor panel
+    Left: folder navigation and TypeB subfolder filter panels. Center: scrollable item table
+    with one row per item (thumbnail + one small editor per prompt type). Right: large editor panel
     for the focused field. All edits auto-save to the .md files (debounced).
     """
 
@@ -597,7 +598,7 @@ class ProjectPromptEntryApp(tk.Tk):
 
         self._build_ui_layout()
         self.refresh_folders_panel()
-        self.refresh_siblings_panel()
+        self.refresh_folder_navigation_panel()
 
         self.bind_all("<MouseWheel>", self._on_mousewheel_scroll, add=True)   # Windows
         self.bind_all("<Button-4>", self._on_mousewheel_scroll, add=True)     # Linux
@@ -771,26 +772,27 @@ class ProjectPromptEntryApp(tk.Tk):
         self.folders_listbox.configure(yscrollcommand=folders_scroll.set)
         self.folders_listbox.bind("<<ListboxSelect>>", self.on_folder_selected)
 
-        # Far-left siblings panel: sibling folders of the loaded project folder
-        self._siblings_selection_syncing = False
-        self.siblings_panel = ttk.Frame(main_content)
-        self.siblings_panel.pack(side=tk.LEFT, fill=tk.Y, padx=(6, 2), pady=5)
-        siblings_title = create_section_title_label(self.siblings_panel, "FOLDERS")
-        siblings_title.pack(side=tk.TOP, anchor="w")
-        self.siblings_listbox = tk.Listbox(self.siblings_panel, height=20, width=22, fg="#9fd0ff")
-        style_input_listbox(self.siblings_listbox)
-        self.siblings_listbox.configure(fg="#9fd0ff")
-        self.siblings_listbox.pack(side=tk.LEFT, fill=tk.Y)
-        siblings_scroll = ttk.Scrollbar(self.siblings_panel, orient="vertical", command=self.siblings_listbox.yview)
-        siblings_scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        self.siblings_listbox.configure(yscrollcommand=siblings_scroll.set)
-        self.siblings_listbox.bind("<<ListboxSelect>>", self.on_sibling_selected)
+        # Far-left folder navigation panel: direct child folders of the loaded project folder.
+        # Single-click only selects; double-click loads the selected child/parent folder.
+        self.folder_navigation_panel = ttk.Frame(main_content)
+        self.folder_navigation_panel.pack(side=tk.LEFT, fill=tk.Y, padx=(6, 2), pady=5)
+        folder_navigation_title = create_section_title_label(self.folder_navigation_panel, "FOLDERS")
+        folder_navigation_title.pack(side=tk.TOP, anchor="w")
+        self.folder_navigation_listbox = tk.Listbox(self.folder_navigation_panel, height=20, width=22, fg="#9fd0ff")
+        style_input_listbox(self.folder_navigation_listbox)
+        self.folder_navigation_listbox.configure(fg="#9fd0ff")
+        self.folder_navigation_listbox.pack(side=tk.LEFT, fill=tk.Y)
+        folder_navigation_scroll = ttk.Scrollbar(self.folder_navigation_panel, orient="vertical",
+                                                 command=self.folder_navigation_listbox.yview)
+        folder_navigation_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.folder_navigation_listbox.configure(yscrollcommand=folder_navigation_scroll.set)
+        self.folder_navigation_listbox.bind("<Double-Button-1>", self.on_folder_navigation_double_clicked)
 
         # Subfolders panel hidden by default (toggle via 'Subfolders' toggle)
         if not self.show_subfolders_panel_var.get():
             self.folders_panel.pack_forget()
         else:
-            self.folders_panel.pack(side=tk.LEFT, fill=tk.Y, padx=6, pady=5, after=self.siblings_panel)
+            self.folders_panel.pack(side=tk.LEFT, fill=tk.Y, padx=6, pady=5, after=self.folder_navigation_panel)
 
         self.table_container_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
@@ -931,7 +933,7 @@ class ProjectPromptEntryApp(tk.Tk):
             self.secondary_folder_var.set(project_settings.get('secondary_folder', ''))
             self.loaded_project_folder_path = project_settings.get('folder', '')
             self.selected_folder_filter = None
-            self.refresh_siblings_panel()
+            self.refresh_folder_navigation_panel()
             self.refresh_folders_panel()
             self.scan_folder()
             self.show_status_message(f"Loaded settings from '{project_name}'", error=False)
@@ -977,7 +979,7 @@ class ProjectPromptEntryApp(tk.Tk):
             return
         self.loaded_project_folder_path = folder_path
         self.selected_folder_filter = None
-        self.refresh_siblings_panel()
+        self.refresh_folder_navigation_panel()
         self.refresh_folders_panel()
         self.scan_folder()
 
@@ -992,7 +994,7 @@ class ProjectPromptEntryApp(tk.Tk):
         self.on_secondary_folder_changed()
 
     def _on_search_filter_changed(self):
-        self.refresh_siblings_panel()
+        self.refresh_folder_navigation_panel()
         self.refresh_folders_panel()
         self.refresh_items_display()
 
@@ -1028,7 +1030,7 @@ class ProjectPromptEntryApp(tk.Tk):
 
     def on_subfolders_panel_toggle(self):
         if self.show_subfolders_panel_var.get():
-            self.folders_panel.pack(side=tk.LEFT, fill=tk.Y, padx=6, pady=5, after=self.siblings_panel)
+            self.folders_panel.pack(side=tk.LEFT, fill=tk.Y, padx=6, pady=5, after=self.folder_navigation_panel)
         else:
             self.folders_panel.pack_forget()
 
@@ -1074,58 +1076,76 @@ class ProjectPromptEntryApp(tk.Tk):
         self.selected_folder_filter = selected_folder_name
         self.scan_folder()
 
-    def refresh_siblings_panel(self):
-        """Populate the far-left 'Folders' list with sibling folders of the
-        loaded project folder (children of its parent directory)."""
-        if not hasattr(self, 'siblings_listbox'):
+    def refresh_folder_navigation_panel(self):
+        """Populate the far-left 'Folders' list with direct child folders of the
+        loaded project folder. A '..' entry at the top navigates back to the parent."""
+        if not hasattr(self, 'folder_navigation_listbox'):
             return
-        self.siblings_listbox.delete(0, tk.END)
+        self.folder_navigation_listbox.delete(0, tk.END)
         base_folder = self.loaded_project_folder_path or self.project_folder_var.get().strip()
-        if not base_folder:
+        if not base_folder or not os.path.isdir(base_folder):
             return
-        parent_folder = os.path.dirname(os.path.normpath(base_folder))
-        if not parent_folder or not os.path.isdir(parent_folder):
-            return
+
+        normalized_base_folder = os.path.abspath(os.path.normpath(base_folder))
+        parent_folder = os.path.dirname(normalized_base_folder)
+        base_folder_is_root = os.path.normcase(parent_folder) == os.path.normcase(normalized_base_folder)
+        if parent_folder and not base_folder_is_root and os.path.isdir(parent_folder):
+            self.folder_navigation_listbox.insert(tk.END, PARENT_FOLDER_NAVIGATION_ENTRY)
+
         try:
-            folder_entries = os.listdir(parent_folder)
+            folder_entries = os.listdir(normalized_base_folder)
         except Exception as list_error:
-            self.debug_print(f"refresh_siblings_panel(): os.listdir error for '{parent_folder}': {list_error}")
+            self.debug_print(f"refresh_folder_navigation_panel(): os.listdir error for '{normalized_base_folder}': {list_error}")
             return
-        sibling_folder_names = [entry_name for entry_name in folder_entries
-                                if os.path.isdir(os.path.join(parent_folder, entry_name)) and not entry_name.startswith(".")]
+        child_folder_names = [entry_name for entry_name in folder_entries
+                              if os.path.isdir(os.path.join(normalized_base_folder, entry_name))
+                              and not entry_name.startswith(".")]
         search_text = self.item_search_filter_var.get().strip().lower()
         if search_text:
-            sibling_folder_names = [entry_name for entry_name in sibling_folder_names if search_text in entry_name.lower()]
-        sibling_folder_names.sort(key=str.lower)
-        for sibling_name in sibling_folder_names:
-            self.siblings_listbox.insert(tk.END, sibling_name)
-        # Re-select the currently loaded folder without triggering a reload
-        current_folder_name = os.path.basename(os.path.normpath(base_folder))
-        if current_folder_name in sibling_folder_names:
-            self._siblings_selection_syncing = True
-            current_index = sibling_folder_names.index(current_folder_name)
-            self.siblings_listbox.selection_clear(0, tk.END)
-            self.siblings_listbox.selection_set(current_index)
-            self.siblings_listbox.activate(current_index)
-            self.siblings_listbox.see(current_index)
-            self._siblings_selection_syncing = False
+            child_folder_names = [entry_name for entry_name in child_folder_names if search_text in entry_name.lower()]
+        child_folder_names.sort(key=str.lower)
+        for child_folder_name in child_folder_names:
+            self.folder_navigation_listbox.insert(tk.END, child_folder_name)
 
-    def on_sibling_selected(self, _event):
-        """Switch the loaded project folder to the clicked sibling folder."""
-        if self._siblings_selection_syncing:
+    def _folder_navigation_index_for_event(self, event):
+        """Return the listbox row under a mouse event, or None for empty space below the rows."""
+        if event is None or self.folder_navigation_listbox.size() == 0:
+            return None
+        clicked_index = self.folder_navigation_listbox.nearest(event.y)
+        clicked_row_bbox = self.folder_navigation_listbox.bbox(clicked_index)
+        if clicked_row_bbox is None:
+            return None
+        _row_x, row_y, _row_width, row_height = clicked_row_bbox
+        if event.y < row_y or event.y >= row_y + row_height:
+            return None
+        return clicked_index
+
+    def on_folder_navigation_double_clicked(self, event):
+        """Load the double-clicked child folder (or parent for '..') and rescan it."""
+        clicked_index = self._folder_navigation_index_for_event(event)
+        if clicked_index is None:
             return
-        listbox_selection = self.siblings_listbox.curselection()
-        if not listbox_selection:
-            return
-        selected_sibling_name = self.siblings_listbox.get(listbox_selection[0])
+        self.folder_navigation_listbox.selection_clear(0, tk.END)
+        self.folder_navigation_listbox.selection_set(clicked_index)
+        self.folder_navigation_listbox.activate(clicked_index)
+
+        selected_entry_name = self.folder_navigation_listbox.get(clicked_index)
         base_folder = self.loaded_project_folder_path or self.project_folder_var.get().strip()
         if not base_folder:
             return
-        parent_folder = os.path.dirname(os.path.normpath(base_folder))
-        new_folder_path = os.path.join(parent_folder, selected_sibling_name)
-        if os.path.normpath(new_folder_path) == os.path.normpath(base_folder):
+        normalized_base_folder = os.path.abspath(os.path.normpath(base_folder))
+        if selected_entry_name == PARENT_FOLDER_NAVIGATION_ENTRY:
+            new_folder_path = os.path.dirname(normalized_base_folder)
+        else:
+            new_folder_path = os.path.join(normalized_base_folder, selected_entry_name)
+        new_folder_path = os.path.normpath(new_folder_path)
+
+        if not os.path.isdir(new_folder_path):
+            self.show_status_message("Folder does not exist", error=True)
             return
-        self.debug_print(f"on_sibling_selected(): switching to '{new_folder_path}'")
+        if os.path.normcase(new_folder_path) == os.path.normcase(normalized_base_folder):
+            return
+        self.debug_print(f"on_folder_navigation_double_clicked(): loading '{new_folder_path}'")
         self.project_folder_var.set(new_folder_path)
         self.on_load_folder_clicked()
 

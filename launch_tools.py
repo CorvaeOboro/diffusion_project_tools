@@ -34,6 +34,7 @@ Diffusion Project Python Tools :
 
 // SORT--------------------------
 - tensor_tools_all.py
+- tensor_namefix.py
 - voice_action_organizer.py
 
 // VIDEO--------------------------
@@ -50,6 +51,7 @@ Diffusion Project Python Tools :
 - video_audio_batch_processor.py
 - video_interlacing_fix.py
 - video_to_gif_cropper.py
+- VIDEO_webp_slice_recomposite.py
 - audio_timing_beat.py
 
 // SD WEBUI PROJECT--------------------------
@@ -128,6 +130,7 @@ TOOL_CONFIG = {
         "color": "#4a7f7f", 
         "tools": [
             {"file": "tensor_tools_all.py", "label": "Tensor Info Sort Clean", "icon": "tensor_tools_all.png", "color": "#3f6b6b", "size_priority": 0},
+            {"file": "tensor_namefix.py", "label": "Tensor NameFix", "icon": "tensor_namefix.png", "color": "#3f6b6b", "size_priority": 0},
             {"file": "voice_action_organizer.py", "label": "Voice Action Organize", "icon": "voice_action_organizer.png", "color": "#bf8f80", "size_priority": 1}
         ]
     },
@@ -147,6 +150,7 @@ TOOL_CONFIG = {
             {"file": "video_audio_batch_processor.py", "label": "Audio Batch Processor", "icon": "video_audio_batch_processor.png", "color": "#4a3f6a", "size_priority": 0},
             {"file": "video_interlacing_fix.py", "label": "Interlacing Fix", "icon": "video_interlacing_fix.png", "color": "#4a3f6a", "size_priority": 0},
             {"file": "video_to_gif_cropper.py", "label": "GIF Cropper", "icon": "video_to_gif_cropper.png", "color": "#4a3f6a", "size_priority": 0},
+            {"file": "VIDEO_webp_slice_recomposite.py", "label": "WebP Slice Recomposite", "icon": "VIDEO_webp_slice_recomposite.png", "color": "#4a3f6a", "size_priority": 0},
             {"file": "audio_timing_beat.py", "label": "Audio Timing Beat", "icon": "audio_timing_beat.png", "color": "#4a3f6a", "size_priority": 0},
         ]
     },

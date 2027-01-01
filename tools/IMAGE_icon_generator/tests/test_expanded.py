@@ -8,14 +8,11 @@ Expanded tests for image_icon_generator.py:
 - randomize_composition behavior
 - composition_from_tool logic
 - infer_all_tools
-- COMPOSITIONS structure
+- ICON_GENERATOR_COMPOSITION_OVERRIDES structure
 """
 import os
 import sys
 import types
-import pytest
-
-
 from unittest.mock import MagicMock
 
 # Mock tkinter before import
@@ -34,20 +31,27 @@ from image_icon_generator import (
     randomize_composition,
     composition_from_tool,
     infer_all_tools,
-    TOOL_EMOJIS,
-    COMPOSITIONS,
-    ICON_OUTPUT_DIR,
-    EMOJI_ASSET_DIR,
-    TEMP_EMOJI_DIR,
-    DEFAULT_SIZE,
+    ICON_GENERATOR_TOOL_EMOJIS,
+    ICON_GENERATOR_COMPOSITION_OVERRIDES,
+    ICON_GENERATOR_OUTPUT_DIR,
+    ICON_GENERATOR_EMOJI_ASSET_DIR,
+    ICON_GENERATOR_TEMP_EMOJI_DIR,
+    ICON_GENERATOR_DEFAULT_SIZE_PX,
 )
 
 
 # ==================== Module Metadata ====================
 
 class TestModuleMetadata:
-    def test_docstring_title(self):
-        assert 'IMAGE ICON GENERATOR' in mod.__doc__
+    def test_frontmatter_nameshort_present(self):
+        assert 'NAMESHORT:: Icon Generator' in mod.__doc__
+
+    def test_frontmatter_namelong_present(self):
+        assert 'NAMELONG:: Image Icon Generator' in mod.__doc__
+
+    def test_frontmatter_descriptions_present(self):
+        assert 'DESCRIPTIONSHORT::' in mod.__doc__
+        assert 'DESCRIPTIONLONG::' in mod.__doc__
 
     def test_no_launch_tools_reference(self):
         """Verify the old copy-paste docstring from launch_tools.py is gone."""
@@ -106,23 +110,32 @@ class TestDeadCodeRemoval:
 
 class TestPathAnchoring:
     def test_icon_output_dir_absolute(self):
-        assert os.path.isabs(ICON_OUTPUT_DIR)
+        assert os.path.isabs(ICON_GENERATOR_OUTPUT_DIR)
 
     def test_emoji_asset_dir_absolute(self):
-        assert os.path.isabs(EMOJI_ASSET_DIR)
+        assert os.path.isabs(ICON_GENERATOR_EMOJI_ASSET_DIR)
 
     def test_temp_emoji_dir_absolute(self):
-        assert os.path.isabs(TEMP_EMOJI_DIR)
+        assert os.path.isabs(ICON_GENERATOR_TEMP_EMOJI_DIR)
 
     def test_icon_output_dir_ends_with_icons(self):
-        assert ICON_OUTPUT_DIR.endswith('icons')
+        assert ICON_GENERATOR_OUTPUT_DIR.endswith('icons')
+
+    def test_icon_output_dir_is_project_root_icons(self):
+        test_file_path = os.path.abspath(__file__)
+        test_directory_path = os.path.dirname(test_file_path)
+        icon_generator_tool_path = os.path.dirname(test_directory_path)
+        tools_root_path = os.path.dirname(icon_generator_tool_path)
+        project_root_path = os.path.dirname(tools_root_path)
+        expected_icon_output_dir = os.path.join(project_root_path, 'icons')
+        assert os.path.normpath(ICON_GENERATOR_OUTPUT_DIR) == os.path.normpath(expected_icon_output_dir)
 
     def test_emoji_asset_dir_contains_ref(self):
-        assert 'ref' in EMOJI_ASSET_DIR
-        assert 'emoji' in EMOJI_ASSET_DIR
+        assert 'ref' in ICON_GENERATOR_EMOJI_ASSET_DIR
+        assert 'emoji' in ICON_GENERATOR_EMOJI_ASSET_DIR
 
     def test_temp_emoji_dir_contains_tmp(self):
-        assert '_tmp_emoji' in TEMP_EMOJI_DIR
+        assert '_tmp_emoji' in ICON_GENERATOR_TEMP_EMOJI_DIR
 
 
 # ==================== emoji_codepoints edge cases ====================
@@ -225,7 +238,7 @@ class TestCompositionFromTool:
 
     def test_fallback_to_golden_trio(self):
         result = composition_from_tool('video_combine.py')
-        # Not in COMPOSITIONS, should use golden_trio_default
+        # Not in ICON_GENERATOR_COMPOSITION_OVERRIDES, should use golden_trio_default
         assert len(result) > 0
 
     def test_unknown_tool_returns_empty_layers(self):
@@ -242,33 +255,33 @@ class TestInferAllTools:
 
     def test_returns_all_from_dict(self):
         tools = infer_all_tools()
-        assert len(tools) == len(TOOL_EMOJIS)
+        assert len(tools) == len(ICON_GENERATOR_TOOL_EMOJIS)
 
     def test_known_tool_present(self):
         tools = infer_all_tools()
         assert 'image_icon_generator.py' in tools
 
 
-# ==================== COMPOSITIONS ====================
+# ==================== ICON_GENERATOR_COMPOSITION_OVERRIDES ====================
 
 class TestCompositions:
     def test_is_dict(self):
-        assert isinstance(COMPOSITIONS, dict)
+        assert isinstance(ICON_GENERATOR_COMPOSITION_OVERRIDES, dict)
 
     def test_known_keys(self):
-        assert 'voice_action_organizer.py' in COMPOSITIONS
-        assert 'gen_project_prompt_entry.py' in COMPOSITIONS
+        assert 'voice_action_organizer.py' in ICON_GENERATOR_COMPOSITION_OVERRIDES
+        assert 'gen_project_prompt_entry.py' in ICON_GENERATOR_COMPOSITION_OVERRIDES
 
     def test_layers_have_required_keys(self):
-        for tool, layers in COMPOSITIONS.items():
+        for tool, layers in ICON_GENERATOR_COMPOSITION_OVERRIDES.items():
             for layer in layers:
                 assert 'emoji' in layer
                 assert 'rel_w' in layer
                 assert 'z' in layer
 
 
-# ==================== DEFAULT_SIZE usage ====================
+# ==================== ICON_GENERATOR_DEFAULT_SIZE_PX usage ====================
 
 class TestDefaultSizeUsage:
     def test_default_size_value(self):
-        assert DEFAULT_SIZE == 128
+        assert ICON_GENERATOR_DEFAULT_SIZE_PX == 128

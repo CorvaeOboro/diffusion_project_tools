@@ -1,7 +1,7 @@
 # Tests - image_review_and_rank_multi_project
 
 ## Overview
-Unit tests for `tools/image_review_and_rank_multi_project.py`, covering `VALID_IMAGE_EXTS` constant validation and settings JSON structure round-trips.
+Unit tests for `tools/image_review_and_rank_multi_project.py`, covering `IMAGE_REVIEW_VALID_IMAGE_EXTENSIONS` constant validation and settings JSON structure round-trips.
 
 ## Test Files
 - `test_image_review_and_rank_multi_project.py` - 7 tests covering image extension constants and settings serialization

@@ -10,7 +10,8 @@ Test suite for `tools/video_psd_to_timelapse_anim.py` - a tool for creating time
 - **compute_frame_difference_score** - identical, completely different, None frames, different shapes, partial
 - **apply_similarity_interpolation** - disabled, None/single frame, identical no interp, different adds interp, zero max extra
 - **TkinterConsole** - write calls callback, empty ignored, flush no error
-- **Constants** - FIRST_FRAME_HOLD_TIME, LAST_FRAME_HOLD_TIME, GIF_SPEED, WEBM_FRAME_RATE, SIMILARITY_THRESHOLD, EXCLUSION_FOLDERS, PHOTOSHOP_EXPORT_JSX
+- **Constants** - TIMELAPSE_FIRST_FRAME_HOLD_TIME, TIMELAPSE_LAST_FRAME_HOLD_TIME, TIMELAPSE_GIF_SPEED, TIMELAPSE_WEBM_FRAME_RATE, TIMELAPSE_PHOTOSHOP_EXPORT_JSX
+- **Module metadata** - dataview frontmatter fields, balanced uppercase region structure, contextual constant/variable naming, removal of legacy section dividers, and unchanged CLI argument names
 
 ## Running
 ```bash

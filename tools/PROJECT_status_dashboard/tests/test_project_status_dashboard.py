@@ -6,9 +6,13 @@ Tests for project_status_dashboard.py:
 - Constants (property_fields, exclusion_patterns)
 """
 import os
+import re
 import sys
-import pytest
 from datetime import datetime
+
+PROJECT_STATUS_DASHBOARD_FILE_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'project_status_dashboard.py')
+with open(PROJECT_STATUS_DASHBOARD_FILE_PATH, 'r', encoding='utf-8') as project_status_dashboard_file_handle:
+    PROJECT_STATUS_DASHBOARD_SOURCE = project_status_dashboard_file_handle.read()
 
 
 
@@ -206,36 +210,72 @@ class TestParseMdOperatorPrecedence:
 # ==================== Module Metadata ====================
 
 class TestModuleMetadata:
-    def test_version_in_docstring(self):
-        # Mock tkinter before importing
+    def test_frontmatter_version_and_status_present(self):
+        assert 'VERSION::' in PROJECT_STATUS_DASHBOARD_SOURCE
+        assert 'STATUS:: working' in PROJECT_STATUS_DASHBOARD_SOURCE
+
+    def test_frontmatter_names_present(self):
+        assert 'NAMESHORT:: Status Dashboard' in PROJECT_STATUS_DASHBOARD_SOURCE
+        assert 'NAMELONG:: Project Status Dashboard' in PROJECT_STATUS_DASHBOARD_SOURCE
+
+    def test_frontmatter_descriptions_present(self):
+        assert 'DESCRIPTIONSHORT::' in PROJECT_STATUS_DASHBOARD_SOURCE
+        assert 'DESCRIPTIONLONG::' in PROJECT_STATUS_DASHBOARD_SOURCE
+
+    def test_region_markers_present(self):
+        for region_name in [
+            'DOCS', 'IMPORT', 'CONST', 'DASH', 'CONFIG', 'UI', 'FILES',
+            'TABLE', 'EVENTS', 'BATCH', 'CELLS', 'ITEMS', 'REMOVE',
+            'UPDATE', 'MAIN'
+        ]:
+            assert f'#region {region_name}' in PROJECT_STATUS_DASHBOARD_SOURCE
+
+    def test_legacy_section_dividers_removed(self):
+        assert '# ===' not in PROJECT_STATUS_DASHBOARD_SOURCE
+        assert '# ---' not in PROJECT_STATUS_DASHBOARD_SOURCE
+
+    def test_contextual_module_constants_present(self):
+        assert 'PROJECT_STATUS_DASHBOARD_PROPERTY_FIELDS' in PROJECT_STATUS_DASHBOARD_SOURCE
+        assert 'PROJECT_STATUS_DASHBOARD_EXCLUSION_PATTERNS' in PROJECT_STATUS_DASHBOARD_SOURCE
+
+    def test_module_importable_with_mocked_tkinter(self):
         import types
         from unittest.mock import MagicMock
-        _mock_tk = types.ModuleType('tkinter')
-        for attr in ['Tk', 'Label', 'Entry', 'Button', 'StringVar', 'Frame',
+        mocked_tkinter_module = types.ModuleType('tkinter')
+        for tkinter_attribute_name in ['Tk', 'Label', 'Entry', 'Button', 'StringVar', 'Frame',
                      'Text', 'Scale', 'Checkbutton', 'BooleanVar', 'IntVar',
                      'DoubleVar', 'END', 'X', 'LEFT', 'BOTH', 'Toplevel',
                      'Scrollbar', 'VERTICAL', 'HORIZONTAL']:
-            setattr(_mock_tk, attr, MagicMock())
-        _mock_tk.__all__ = list(vars(_mock_tk).keys())
-        old_tk = sys.modules.get('tkinter')
-        old_ttk = sys.modules.get('tkinter.ttk')
-        old_fd = sys.modules.get('tkinter.filedialog')
-        old_mb = sys.modules.get('tkinter.messagebox')
-        sys.modules['tkinter'] = _mock_tk
+            setattr(mocked_tkinter_module, tkinter_attribute_name, MagicMock())
+        mocked_tkinter_module.__all__ = list(vars(mocked_tkinter_module).keys())
+        original_tkinter_module = sys.modules.get('tkinter')
+        original_ttk_module = sys.modules.get('tkinter.ttk')
+        original_filedialog_module = sys.modules.get('tkinter.filedialog')
+        original_messagebox_module = sys.modules.get('tkinter.messagebox')
+        sys.modules['tkinter'] = mocked_tkinter_module
         sys.modules['tkinter.ttk'] = MagicMock()
         sys.modules['tkinter.filedialog'] = MagicMock()
         sys.modules['tkinter.messagebox'] = MagicMock()
         try:
             import importlib
-            mod = importlib.import_module('project_status_dashboard')
-            assert 'VERSION::' in mod.__doc__
-            assert 'STATUS::' in mod.__doc__
+            project_status_dashboard_module = importlib.import_module('project_status_dashboard')
+            assert 'VERSION::' in project_status_dashboard_module.__doc__
+            assert 'STATUS::' in project_status_dashboard_module.__doc__
         finally:
-            if old_tk is not None:
-                sys.modules['tkinter'] = old_tk
-            if old_ttk is not None:
-                sys.modules['tkinter.ttk'] = old_ttk
-            if old_fd is not None:
-                sys.modules['tkinter.filedialog'] = old_fd
-            if old_mb is not None:
-                sys.modules['tkinter.messagebox'] = old_mb
+            if original_tkinter_module is not None:
+                sys.modules['tkinter'] = original_tkinter_module
+            if original_ttk_module is not None:
+                sys.modules['tkinter.ttk'] = original_ttk_module
+            if original_filedialog_module is not None:
+                sys.modules['tkinter.filedialog'] = original_filedialog_module
+            if original_messagebox_module is not None:
+                sys.modules['tkinter.messagebox'] = original_messagebox_module
+
+    def test_generic_instance_names_removed(self):
+        for stale_attribute_name in [
+            'self.project_folder', 'self.items_data', 'self.selected_items',
+            'self.property_fields', 'self.exclusion_patterns', 'self.folder_var',
+            'self.tree', 'self.status_var', 'self.current_item', 'self.property_vars',
+            'self.content_text', 'self.selected_cells', 'self.batch_edit_column'
+        ]:
+            assert re.search(rf"{re.escape(stale_attribute_name)}", PROJECT_STATUS_DASHBOARD_SOURCE) is None

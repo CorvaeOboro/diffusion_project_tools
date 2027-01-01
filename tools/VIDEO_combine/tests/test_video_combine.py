@@ -7,10 +7,8 @@ Tests for video_combine.py:
 - browse_folder / browse_ffmpeg
 - module structure (main guard, metadata)
 """
-import os
 import sys
 import types
-import pytest
 
 
 from unittest.mock import MagicMock, patch
@@ -166,7 +164,7 @@ class TestRunFfmpeg:
     def test_logs_description_on_failure(self, mock_run):
         mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="error details")
         log = MagicMock()
-        run_ffmpeg(["ffmpeg"], log, description="combine")
+        run_ffmpeg(["ffmpeg"], log, ffmpeg_step_description="combine")
         assert "combine" in log.call_args[0][0]
 
     @patch('VIDEO_combine.subprocess.run')
@@ -236,7 +234,6 @@ class TestModuleStructure:
 
     def test_has_main_guard(self):
         """Module should not launch GUI on import (verified by reaching this point)."""
-        import VIDEO_combine as vc
         assert True  # if we got here, no Tk() was created at module level
 
     def test_docstring_has_version(self):
@@ -246,3 +243,92 @@ class TestModuleStructure:
     def test_docstring_has_status(self):
         import VIDEO_combine as vc
         assert "STATUS::" in vc.__doc__
+
+
+# ==================== frontmatter + region metadata ====================
+
+class TestModuleMetadata:
+    @staticmethod
+    def _source():
+        import VIDEO_combine as vc
+        with open(vc.__file__, encoding="utf-8") as source_file_handle:
+            return source_file_handle.read()
+
+    def test_frontmatter_fields_present(self):
+        source = self._source()
+        for field in ("VERSION::", "STATUS::", "DESCRIPTIONSHORT::",
+                      "DESCRIPTIONLONG::", "NAMESHORT::", "NAMELONG::"):
+            assert field in source, f"missing frontmatter field {field}"
+
+    def test_status_working_spaced_format(self):
+        source = self._source()
+        assert "STATUS:: working" in source
+
+    def test_required_regions_present(self):
+        source = self._source()
+        for region in ("DOCS", "IMPORT", "REDIR", "AUDIO", "FFMPEG",
+                       "COMBINE", "UI", "BROWSE", "MAIN"):
+            assert f"# region {region}" in source, f"missing region {region}"
+
+    def test_regions_balanced_and_short(self):
+        import re
+        source = self._source()
+        opens = re.findall(r"# region (\w+)", source)
+        closes = re.findall(r"# endregion", source)
+        assert len(opens) == len(closes), f"{len(opens)} opens vs {len(closes)} closes"
+        for region_name in opens:
+            assert len(region_name) < 10, f"region {region_name} too long"
+            assert region_name.isupper(), f"region {region_name} not uppercase"
+
+    def test_no_legacy_section_dividers(self):
+        source = self._source()
+        assert "# -----" not in source
+        assert "#//" not in source
+
+    def test_contextual_variable_names(self):
+        source = self._source()
+        for expected_name in ("combine_settings", "combine_log_callback",
+                              "combine_progress_callback", "combine_gui_root",
+                              "combine_video_names", "temp_combine_folder",
+                              "concat_list_file_path", "ffmpeg_step_description"):
+            assert expected_name in source, f"missing contextual name {expected_name}"
+
+    def test_stale_generic_names_removed(self):
+        import ast
+        tree = ast.parse(self._source())
+        assigned = set()
+        class NameCollector(ast.NodeVisitor):
+            def visit_Name(self, node):
+                if isinstance(node.ctx, ast.Store):
+                    assigned.add(node.id)
+                self.generic_visit(node)
+            def visit_arg(self, node):
+                assigned.add(node.arg)
+                self.generic_visit(node)
+        NameCollector().visit(tree)
+        for stale_name in ("log", "progress", "settings", "command", "result",
+                           "msg", "val", "s", "f", "v"):
+            assert stale_name not in assigned, f"stale name still present: {stale_name}"
+
+    def test_no_single_letter_assignments(self):
+        import ast
+        tree = ast.parse(self._source())
+        offenders = []
+        class NameCollector(ast.NodeVisitor):
+            def visit_Name(self, node):
+                if isinstance(node.ctx, ast.Store) and len(node.id) == 1 and node.id not in ("x", "y", "z"):
+                    offenders.append(node.id)
+                self.generic_visit(node)
+        NameCollector().visit(tree)
+        assert not offenders, f"single-letter assignments: {offenders}"
+
+    def test_no_recursive_delete(self):
+        source = self._source()
+        assert "shutil.rmtree" not in source
+
+    def test_settings_keys_preserved(self):
+        source = self._source()
+        for settings_key in ("ffmpeg_path", "video_width", "video_height",
+                             "frame_rate", "crf", "remove_first_frames",
+                             "frames_to_remove", "speed_up_factor"):
+            assert f'"{settings_key}"' in source, f"missing settings key {settings_key}"

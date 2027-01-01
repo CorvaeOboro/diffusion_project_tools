@@ -211,3 +211,14 @@ assets/
 backup/
 .curator/
 dev_output/
+tools/VIDEO_scene_editor/tests/ui_test_output/
+tools/VIDEO_jitter_stabilize/tests/ui_test_output/
+tools/VIDEO_interlacing_fix/tests/ui_test_output/
+tools/VIDEO_flow_stutter_analyzer/tests/ui_test_output/
+tools/TENSOR_namefix/tests/ui_test_output/
+ui_test_output/
+tools/IMAGE_civitai_prompt/research/
+tools/LORA_project_structure_generator/lora_project_structure_settings.json
+tools/IMAGE_text_prompt_tools/tests/fixtures/
+tools/IMAGE_subject_cropper/training/
+tools/IMAGE_projects_from_images/civitai_lora_lookup_cache.json

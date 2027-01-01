@@ -4,6 +4,7 @@ and app-level behavior (debounced saves, batch confirmation) against the real mo
 """
 import os
 import time
+import types
 
 import pytest
 
@@ -393,6 +394,67 @@ class TestAppScanAndFilter:
 
     def test_backwards_compatible_alias(self):
         assert gppe.ItemDataEntryUI is gppe.ProjectPromptEntryApp
+
+
+class TestFolderNavigation:
+    @staticmethod
+    def navigation_event_for_row(listbox_widget, row_index):
+        listbox_widget.update()
+        row_bbox = listbox_widget.bbox(row_index)
+        assert row_bbox is not None
+        return types.SimpleNamespace(x=5, y=row_bbox[1] + 1)
+
+    def test_navigation_lists_parent_and_direct_child_folders(self, app):
+        navigation_entries = list(app.folder_navigation_listbox.get(0, "end"))
+        assert navigation_entries[0] == gppe.PARENT_FOLDER_NAVIGATION_ENTRY
+        assert "item_alpha" in navigation_entries
+        assert "item_blank" in navigation_entries
+
+    def test_single_click_does_not_load_another_folder(self, app):
+        initial_folder = app.loaded_project_folder_path
+        navigation_entries = list(app.folder_navigation_listbox.get(0, "end"))
+        item_row_index = navigation_entries.index("item_alpha")
+        row_event = self.navigation_event_for_row(app.folder_navigation_listbox, item_row_index)
+        app.folder_navigation_listbox.event_generate("<Button-1>", x=row_event.x, y=row_event.y)
+        app.update()
+        assert app.loaded_project_folder_path == initial_folder
+        assert app.folder_navigation_listbox.bind("<<ListboxSelect>>") == ""
+        assert app.folder_navigation_listbox.bind("<Double-Button-1>") != ""
+
+    def test_double_click_child_folder_loads_it_and_refreshes_navigation(self, app, tmp_path):
+        navigation_entries = list(app.folder_navigation_listbox.get(0, "end"))
+        item_row_index = navigation_entries.index("item_alpha")
+        row_event = self.navigation_event_for_row(app.folder_navigation_listbox, item_row_index)
+        app.on_folder_navigation_double_clicked(row_event)
+
+        expected_folder = os.path.normpath(str(tmp_path / "item_alpha"))
+        assert os.path.normcase(app.loaded_project_folder_path) == os.path.normcase(expected_folder)
+        assert os.path.normcase(app.project_folder_var.get()) == os.path.normcase(expected_folder)
+        refreshed_entries = list(app.folder_navigation_listbox.get(0, "end"))
+        assert "prompt" in refreshed_entries
+
+    def test_double_click_parent_entry_returns_to_parent_folder(self, app, tmp_path):
+        original_folder = os.path.normpath(str(tmp_path))
+        navigation_entries = list(app.folder_navigation_listbox.get(0, "end"))
+        item_row_index = navigation_entries.index("item_alpha")
+        app.on_folder_navigation_double_clicked(
+            self.navigation_event_for_row(app.folder_navigation_listbox, item_row_index))
+        assert os.path.normcase(app.loaded_project_folder_path) != os.path.normcase(original_folder)
+
+        parent_row_index = list(app.folder_navigation_listbox.get(0, "end")).index(
+            gppe.PARENT_FOLDER_NAVIGATION_ENTRY)
+        app.on_folder_navigation_double_clicked(
+            self.navigation_event_for_row(app.folder_navigation_listbox, parent_row_index))
+        assert os.path.normcase(app.loaded_project_folder_path) == os.path.normcase(original_folder)
+
+    def test_double_click_empty_listbox_space_does_not_navigate(self, app):
+        initial_folder = app.loaded_project_folder_path
+        app.folder_navigation_listbox.update()
+        last_row_index = app.folder_navigation_listbox.size() - 1
+        last_row_bbox = app.folder_navigation_listbox.bbox(last_row_index)
+        empty_space_event = types.SimpleNamespace(x=5, y=last_row_bbox[1] + last_row_bbox[3] + 5)
+        app.on_folder_navigation_double_clicked(empty_space_event)
+        assert app.loaded_project_folder_path == initial_folder
 
 
 class TestDebouncedSave:

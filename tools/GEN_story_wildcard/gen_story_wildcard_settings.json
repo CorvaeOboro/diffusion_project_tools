@@ -1,0 +1,70 @@
+{
+  "system": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "setting": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "characters": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "inciting_incident": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "rising_action": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "midpoint": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "escalation": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "climax": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "resolution": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "ending": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "final_notes": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "quote_opening": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "quote_early": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "quote_middle": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "quote_tension": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "quote_climax": {
+    "sample_count": 1,
+    "skip_chance": 0
+  },
+  "quote_closing": {
+    "sample_count": 1,
+    "skip_chance": 0
+  }
+}

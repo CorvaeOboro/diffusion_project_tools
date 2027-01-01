@@ -36,14 +36,47 @@ property Format in .md files:
     
     # Item Content
     Main content of the item goes here...
+    
+VERSION:: 20261219
+STATUS:: working
+DESCRIPTIONSHORT:: Project item status dashboard and markdown property editor.
+DESCRIPTIONLONG:: Tkinter dashboard for scanning project item folders, editing dataview-style markdown properties in a spreadsheet interface, batch updating selected items, and managing full markdown item content.
+NAMESHORT:: Status Dashboard
+NAMELONG:: Project Status Dashboard
 """
 
+#region DOCS
+# Workflow: launch the dashboard, select a project folder, scan item subfolders for
+# matching markdown files, edit properties in the spreadsheet table, select multiple
+# rows for batch editing, and open item names in the side panel for full content edits.
+# Project layout: each item subfolder contains a markdown file with the same name as
+# the folder. Properties use dataview-style KEY::VALUE lines and may appear anywhere
+# in the markdown file.
+#endregion
+
+#region IMPORT
 import os
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from datetime import datetime
+#endregion
 
+#region CONST
+PROJECT_STATUS_DASHBOARD_PROPERTY_FIELDS = [
+    "STATUS", "PRIORITY", "DATEMODIFIED", "DESCRIPTION",
+    "ASSIGNEE", "TAGS", "CATEGORY", "PROGRESS"
+]
+
+PROJECT_STATUS_DASHBOARD_EXCLUSION_PATTERNS = [
+    "00_ref", "00_backup", "00_archive", "00_temp", "00_old",
+    ".git", ".vscode", "__pycache__", "node_modules", "venv",
+    "backup", "temp", "tmp", "logs", "cache"
+]
+#endregion
+
+#region DASH
 class ProjectStatusDashboard(tk.Tk):
+    #region CONFIG
     def __init__(self):
         super().__init__()
         self.title("Project Status Dashboard")
@@ -51,1335 +84,1352 @@ class ProjectStatusDashboard(tk.Tk):
         
         # Dark theme styling
         self.configure(bg="black")
-        self.style = ttk.Style(self)
-        self.style.theme_use("clam")
+        self.dashboard_ttk_style = ttk.Style(self)
+        self.dashboard_ttk_style.theme_use("clam")
         
         # Configure dark theme
-        self.style.configure("TLabel", background="black", foreground="white")
-        self.style.configure("TButton", background="#3c3c3c", foreground="white")
-        self.style.configure("TEntry", background="#404040", foreground="white", insertcolor="white", selectbackground="#606060")
-        self.style.configure("TFrame", background="black")
-        self.style.configure("TCheckbutton", background="black", foreground="white")
-        self.style.configure("Treeview", background="#2c2c2c", foreground="white", fieldbackground="#2c2c2c")
-        self.style.configure("Treeview.Heading", background="#3c3c3c", foreground="white")
+        self.dashboard_ttk_style.configure("TLabel", background="black", foreground="white")
+        self.dashboard_ttk_style.configure("TButton", background="#3c3c3c", foreground="white")
+        self.dashboard_ttk_style.configure("TEntry", background="#404040", foreground="white", insertcolor="white", selectbackground="#606060")
+        self.dashboard_ttk_style.configure("TFrame", background="black")
+        self.dashboard_ttk_style.configure("TCheckbutton", background="black", foreground="white")
+        self.dashboard_ttk_style.configure("Treeview", background="#2c2c2c", foreground="white", fieldbackground="#2c2c2c")
+        self.dashboard_ttk_style.configure("Treeview.Heading", background="#3c3c3c", foreground="white")
         
         # Color-coded button styles with muted colors
         # Muted Green for primary actions (Browse, Load, Refresh)
-        self.style.configure("Green.TButton", background="#4a6741", foreground="white", focuscolor="none")
-        self.style.map("Green.TButton", background=[('active', '#5a7751'), ('pressed', '#3a5731')])
+        self.dashboard_ttk_style.configure("Green.TButton", background="#4a6741", foreground="white", focuscolor="none")
+        self.dashboard_ttk_style.map("Green.TButton", background=[('active', '#5a7751'), ('pressed', '#3a5731')])
         
         # Muted Blue for secondary actions (Populate MD, Update Selected)
-        self.style.configure("Blue.TButton", background="#3d5a7a", foreground="white", focuscolor="none")
-        self.style.map("Blue.TButton", background=[('active', '#4d6a8a'), ('pressed', '#2d4a6a')])
+        self.dashboard_ttk_style.configure("Blue.TButton", background="#3d5a7a", foreground="white", focuscolor="none")
+        self.dashboard_ttk_style.map("Blue.TButton", background=[('active', '#4d6a8a'), ('pressed', '#2d4a6a')])
         
         # Muted Purple for selection actions (Select All, Clear Selection)
-        self.style.configure("Purple.TButton", background="#5a4a7a", foreground="white", focuscolor="none")
-        self.style.map("Purple.TButton", background=[('active', '#6a5a8a'), ('pressed', '#4a3a6a')])
+        self.dashboard_ttk_style.configure("Purple.TButton", background="#5a4a7a", foreground="white", focuscolor="none")
+        self.dashboard_ttk_style.map("Purple.TButton", background=[('active', '#6a5a8a'), ('pressed', '#4a3a6a')])
         
         # Red for destructive actions (Remove Item)
-        self.style.configure("Red.TButton", background="#8b4444", foreground="white", focuscolor="none")
-        self.style.map("Red.TButton", background=[('active', '#9b5454'), ('pressed', '#7b3434')])
+        self.dashboard_ttk_style.configure("Red.TButton", background="#8b4444", foreground="white", focuscolor="none")
+        self.dashboard_ttk_style.map("Red.TButton", background=[('active', '#9b5454'), ('pressed', '#7b3434')])
         
         # Data storage
-        self.project_folder = ""
-        self.items_data = []
-        self.selected_items = set()
+        self.dashboard_project_folder_path = ""
+        self.dashboard_items_data = []
+        self.selected_dashboard_item_ids = set()
         
         # Property fields to display in the dashboard
-        self.property_fields = [
-            "STATUS", "PRIORITY", "DATEMODIFIED", "DESCRIPTION", 
-            "ASSIGNEE", "TAGS", "CATEGORY", "PROGRESS"
-        ]
+        self.dashboard_property_fields = list(PROJECT_STATUS_DASHBOARD_PROPERTY_FIELDS)
         
         # Exclusion patterns for folders to skip when populating .md files
-        self.exclusion_patterns = [
-            "00_ref", "00_backup", "00_archive", "00_temp", "00_old",
-            ".git", ".vscode", "__pycache__", "node_modules", "venv",
-            "backup", "temp", "tmp", "logs", "cache"
-        ]
+        self.dashboard_exclusion_patterns = list(PROJECT_STATUS_DASHBOARD_EXCLUSION_PATTERNS)
         
         self.create_widgets()
         
+    #endregion
+
+    #region UI
     def create_widgets(self):
         """Create the main UI components"""
         # Top toolbar
-        toolbar = ttk.Frame(self)
-        toolbar.pack(fill=tk.X, padx=5, pady=5)
+        dashboard_toolbar_frame = ttk.Frame(self)
+        dashboard_toolbar_frame.pack(fill=tk.X, padx=5, pady=5)
         
         # Project folder selection
-        ttk.Label(toolbar, text="Project Folder:").pack(side=tk.LEFT, padx=(0, 5))
+        ttk.Label(dashboard_toolbar_frame, text="Project Folder:").pack(side=tk.LEFT, padx=(0, 5))
         
-        self.folder_var = tk.StringVar()
-        folder_entry = tk.Entry(toolbar, textvariable=self.folder_var, width=60, 
+        self.project_folder_text_var = tk.StringVar()
+        project_folder_entry_widget = tk.Entry(dashboard_toolbar_frame, textvariable=self.project_folder_text_var, width=60, 
                                bg="#404040", fg="white", insertbackground="white", selectbackground="#606060")
-        folder_entry.pack(side=tk.LEFT, padx=(0, 5))
+        project_folder_entry_widget.pack(side=tk.LEFT, padx=(0, 5))
         
         # Primary actions - Muted Green
-        ttk.Button(toolbar, text="Browse", command=self.browse_folder, style="Green.TButton").pack(side=tk.LEFT, padx=(0, 10))
-        ttk.Button(toolbar, text="Load", command=self.load_project, style="Green.TButton").pack(side=tk.LEFT, padx=(0, 10))
-        ttk.Button(toolbar, text="Refresh", command=self.refresh_data, style="Green.TButton").pack(side=tk.LEFT, padx=(0, 10))
+        ttk.Button(dashboard_toolbar_frame, text="Browse", command=self.browse_folder, style="Green.TButton").pack(side=tk.LEFT, padx=(0, 10))
+        ttk.Button(dashboard_toolbar_frame, text="Load", command=self.load_project, style="Green.TButton").pack(side=tk.LEFT, padx=(0, 10))
+        ttk.Button(dashboard_toolbar_frame, text="Refresh", command=self.refresh_data, style="Green.TButton").pack(side=tk.LEFT, padx=(0, 10))
         
         # Secondary actions - Muted Blue
-        ttk.Button(toolbar, text="Populate MD", command=self.populate_md_files, style="Blue.TButton").pack(side=tk.LEFT, padx=(0, 5))
+        ttk.Button(dashboard_toolbar_frame, text="Populate MD", command=self.populate_md_files, style="Blue.TButton").pack(side=tk.LEFT, padx=(0, 5))
         
         # Destructive action - Red
-        ttk.Button(toolbar, text="Remove Item", command=self.remove_selected_item, style="Red.TButton").pack(side=tk.LEFT, padx=(0, 5))
+        ttk.Button(dashboard_toolbar_frame, text="Remove Item", command=self.remove_selected_item, style="Red.TButton").pack(side=tk.LEFT, padx=(0, 5))
         
         # Batch operations
-        ttk.Label(toolbar, text="Batch:").pack(side=tk.LEFT, padx=(10, 5))
-        ttk.Button(toolbar, text="Update Selected", command=self.batch_update_dialog, style="Blue.TButton").pack(side=tk.LEFT, padx=(0, 5))
+        ttk.Label(dashboard_toolbar_frame, text="Batch:").pack(side=tk.LEFT, padx=(10, 5))
+        ttk.Button(dashboard_toolbar_frame, text="Update Selected", command=self.batch_update_dialog, style="Blue.TButton").pack(side=tk.LEFT, padx=(0, 5))
         
         # Selection actions - Muted Purple
-        ttk.Button(toolbar, text="Select All", command=self.select_all, style="Purple.TButton").pack(side=tk.LEFT, padx=(0, 5))
-        ttk.Button(toolbar, text="Clear Selection", command=self.clear_selection, style="Purple.TButton").pack(side=tk.LEFT)
+        ttk.Button(dashboard_toolbar_frame, text="Select All", command=self.select_all, style="Purple.TButton").pack(side=tk.LEFT, padx=(0, 5))
+        ttk.Button(dashboard_toolbar_frame, text="Clear Selection", command=self.clear_selection, style="Purple.TButton").pack(side=tk.LEFT)
         
         # Main content area
-        main_frame = ttk.Frame(self)
-        main_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        dashboard_main_content_frame = ttk.Frame(self)
+        dashboard_main_content_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
         
         # Left panel - Dashboard table
-        left_panel = ttk.Frame(main_frame)
-        left_panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
+        dashboard_table_panel = ttk.Frame(dashboard_main_content_frame)
+        dashboard_table_panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
         
         # Create treeview for spreadsheet-like interface
-        self.create_treeview(left_panel)
+        self.create_treeview(dashboard_table_panel)
         
         # Right panel - Item editor
-        right_panel = ttk.Frame(main_frame, width=400)
-        right_panel.pack(side=tk.RIGHT, fill=tk.Y)
-        right_panel.pack_propagate(False)
+        item_editor_side_panel = ttk.Frame(dashboard_main_content_frame, width=400)
+        item_editor_side_panel.pack(side=tk.RIGHT, fill=tk.Y)
+        item_editor_side_panel.pack_propagate(False)
         
-        self.create_editor_panel(right_panel)
+        self.create_editor_panel(item_editor_side_panel)
         
         # Status bar
-        self.status_var = tk.StringVar(value="Ready")
-        status_bar = ttk.Label(self, textvariable=self.status_var, relief=tk.SUNKEN)
-        status_bar.pack(side=tk.BOTTOM, fill=tk.X)
+        self.dashboard_status_message_var = tk.StringVar(value="Ready")
+        dashboard_status_bar_label = ttk.Label(self, textvariable=self.dashboard_status_message_var, relief=tk.SUNKEN)
+        dashboard_status_bar_label.pack(side=tk.BOTTOM, fill=tk.X)
         
-    def create_treeview(self, parent):
+    def create_treeview(self, parent_widget):
         """Create the main treeview widget for the dashboard"""
-        tree_frame = ttk.Frame(parent)
-        tree_frame.pack(fill=tk.BOTH, expand=True)
+        dashboard_treeview_frame = ttk.Frame(parent_widget)
+        dashboard_treeview_frame.pack(fill=tk.BOTH, expand=True)
         
         # Columns: checkbox, item name, and property fields
-        columns = ["Select", "Item Name"] + self.property_fields
+        dashboard_treeview_column_names = ["Select", "Item Name"] + self.dashboard_property_fields
         
-        self.tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=20, selectmode="extended")
+        self.dashboard_treeview = ttk.Treeview(dashboard_treeview_frame, columns=dashboard_treeview_column_names, show="headings", height=20, selectmode="extended")
         
         # Configure columns
-        self.tree.heading("Select", text="[ ]")
-        self.tree.column("Select", width=50, minwidth=50)
+        self.dashboard_treeview.heading("Select", text="[ ]")
+        self.dashboard_treeview.column("Select", width=50, minwidth=50)
         
-        self.tree.heading("Item Name", text="Item Name", command=lambda: self.sort_by_column("Item Name"))
-        self.tree.column("Item Name", width=200, minwidth=150)
+        self.dashboard_treeview.heading("Item Name", text="Item Name", command=lambda: self.sort_by_column("Item Name"))
+        self.dashboard_treeview.column("Item Name", width=200, minwidth=150)
         
-        for field in self.property_fields:
-            self.tree.heading(field, text=field, command=lambda f=field: self.sort_by_column(f))
-            self.tree.column(field, width=120, minwidth=80)
+        for property_field_key in self.dashboard_property_fields:
+            self.dashboard_treeview.heading(property_field_key, text=property_field_key, command=lambda sorted_property_field_key=property_field_key: self.sort_by_column(sorted_property_field_key))
+            self.dashboard_treeview.column(property_field_key, width=120, minwidth=80)
         
         # Scrollbars
-        v_scrollbar = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=self.tree.yview)
-        h_scrollbar = ttk.Scrollbar(tree_frame, orient=tk.HORIZONTAL, command=self.tree.xview)
-        self.tree.configure(yscrollcommand=v_scrollbar.set, xscrollcommand=h_scrollbar.set)
+        treeview_vertical_scrollbar = ttk.Scrollbar(dashboard_treeview_frame, orient=tk.VERTICAL, command=self.dashboard_treeview.yview)
+        treeview_horizontal_scrollbar = ttk.Scrollbar(dashboard_treeview_frame, orient=tk.HORIZONTAL, command=self.dashboard_treeview.xview)
+        self.dashboard_treeview.configure(yscrollcommand=treeview_vertical_scrollbar.set, xscrollcommand=treeview_horizontal_scrollbar.set)
         
         # Pack scrollbars and tree
-        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        v_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        h_scrollbar.pack(side=tk.BOTTOM, fill=tk.X)
+        self.dashboard_treeview.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        treeview_vertical_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        treeview_horizontal_scrollbar.pack(side=tk.BOTTOM, fill=tk.X)
         
         # Bind events
-        self.tree.bind("<Button-1>", self.on_tree_click)
-        self.tree.bind("<Double-1>", self.on_tree_double_click)
-        self.tree.bind("<KeyPress>", self.on_tree_keypress)
-        self.tree.bind("<Button-3>", self.on_tree_right_click)  # Right-click context menu
-        self.tree.bind("<Return>", self.on_tree_enter)
-        self.tree.bind("<F2>", self.start_edit_cell)
+        self.dashboard_treeview.bind("<Button-1>", self.on_tree_click)
+        self.dashboard_treeview.bind("<Double-1>", self.on_tree_double_click)
+        self.dashboard_treeview.bind("<KeyPress>", self.on_tree_keypress)
+        self.dashboard_treeview.bind("<Button-3>", self.on_tree_right_click)  # Right-click context menu
+        self.dashboard_treeview.bind("<Return>", self.on_tree_enter)
+        self.dashboard_treeview.bind("<F2>", self.start_edit_cell)
         
-    def create_editor_panel(self, parent):
+    def create_editor_panel(self, parent_widget):
         """Create the right panel for editing item details"""
-        ttk.Label(parent, text="Item Editor", font=("Arial", 12, "bold")).pack(pady=(0, 10))
+        ttk.Label(parent_widget, text="Item Editor", font=("Arial", 12, "bold")).pack(pady=(0, 10))
         
         # Current item info
-        self.current_item_var = tk.StringVar(value="No item selected")
-        ttk.Label(parent, textvariable=self.current_item_var).pack(pady=(0, 10))
+        self.current_item_label_var = tk.StringVar(value="No item selected")
+        ttk.Label(parent_widget, textvariable=self.current_item_label_var).pack(pady=(0, 10))
         
         # Quick property editor
-        property_frame = ttk.LabelFrame(parent, text="Quick property Edit")
-        property_frame.pack(fill=tk.X, pady=(0, 10))
+        quick_property_editor_frame = ttk.LabelFrame(parent_widget, text="Quick property Edit")
+        quick_property_editor_frame.pack(fill=tk.X, pady=(0, 10))
         
-        self.property_vars = {}
-        for field in self.property_fields[:4]:  # Show first 4 fields for quick edit
-            row_frame = ttk.Frame(property_frame)
-            row_frame.pack(fill=tk.X, padx=5, pady=2)
+        self.quick_property_vars = {}
+        for property_field_key in self.dashboard_property_fields[:4]:  # Show first 4 fields for quick edit
+            quick_property_row_frame = ttk.Frame(quick_property_editor_frame)
+            quick_property_row_frame.pack(fill=tk.X, padx=5, pady=2)
             
-            ttk.Label(row_frame, text=f"{field}:", width=12).pack(side=tk.LEFT)
-            var = tk.StringVar()
-            entry = tk.Entry(row_frame, textvariable=var, bg="#404040", fg="white", 
+            ttk.Label(quick_property_row_frame, text=f"{property_field_key}:", width=12).pack(side=tk.LEFT)
+            quick_property_value_var = tk.StringVar()
+            quick_property_entry_widget = tk.Entry(quick_property_row_frame, textvariable=quick_property_value_var, bg="#404040", fg="white", 
                            insertbackground="white", selectbackground="#606060")
-            entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(5, 0))
-            entry.bind("<KeyRelease>", lambda e, f=field: self.on_property_change(f))
+            quick_property_entry_widget.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(5, 0))
+            quick_property_entry_widget.bind("<KeyRelease>", lambda quick_property_key_event, edited_property_field_key=property_field_key: self.on_property_change(edited_property_field_key))
             
-            self.property_vars[field] = var
+            self.quick_property_vars[property_field_key] = quick_property_value_var
         
         # Full content editor
-        content_frame = ttk.LabelFrame(parent, text="Full Content")
-        content_frame.pack(fill=tk.BOTH, expand=True, pady=(10, 0))
+        item_content_editor_frame = ttk.LabelFrame(parent_widget, text="Full Content")
+        item_content_editor_frame.pack(fill=tk.BOTH, expand=True, pady=(10, 0))
         
         # Text editor with scrollbar
-        text_frame = ttk.Frame(content_frame)
-        text_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        item_content_text_frame = ttk.Frame(item_content_editor_frame)
+        item_content_text_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
         
-        self.content_text = tk.Text(text_frame, bg="#2c2c2c", fg="white", insertbackground="white",
+        self.item_content_text_widget = tk.Text(item_content_text_frame, bg="#2c2c2c", fg="white", insertbackground="white",
                                    wrap=tk.WORD, font=("Consolas", 10))
-        content_scrollbar = ttk.Scrollbar(text_frame, orient=tk.VERTICAL, command=self.content_text.yview)
-        self.content_text.configure(yscrollcommand=content_scrollbar.set)
+        item_content_scrollbar = ttk.Scrollbar(item_content_text_frame, orient=tk.VERTICAL, command=self.item_content_text_widget.yview)
+        self.item_content_text_widget.configure(yscrollcommand=item_content_scrollbar.set)
         
-        self.content_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        content_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.item_content_text_widget.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        item_content_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         
         # Bind content change event
-        self.content_text.bind("<KeyRelease>", self.on_content_change)
+        self.item_content_text_widget.bind("<KeyRelease>", self.on_content_change)
         
         # Save button
-        ttk.Button(content_frame, text="Save Content", command=self.save_current_item).pack(pady=5)
+        ttk.Button(item_content_editor_frame, text="Save Content", command=self.save_current_item).pack(pady=5)
         
-        self.current_item = None
+        self.current_item_data = None
         
         # In-place editing variables
-        self.edit_item = None
-        self.edit_column = None
-        self.edit_entry = None
+        self.edited_cell_item_id = None
+        self.edited_cell_column_id = None
+        self.cell_edit_entry_widget = None
         
         # Sorting variables
-        self.sort_column = None
-        self.sort_reverse = False
+        self.current_sort_column_name = None
+        self.current_sort_reversed = False
         
         # Multi-cell batch editing variables
-        self.selected_cells = set()  # Set of (item_id, column_index) tuples
-        self.batch_edit_column = None  # Current column for batch editing
-        self.cell_colors = {}  # Store original cell colors for restoration
+        self.selected_dashboard_cells = set()  # Set of (item_id, column_index) tuples
+        self.batch_edit_column_index = None  # Current column for batch editing
+        self.cell_tag_backup_by_item_id = {}  # Store original cell colors for restoration
         
+    #endregion
+
+    #region FILES
     def browse_folder(self):
         """Open folder browser dialog"""
-        folder = filedialog.askdirectory(title="Select Project Folder")
-        if folder:
-            self.folder_var.set(folder)
+        project_folder_path = filedialog.askdirectory(title="Select Project Folder")
+        if project_folder_path:
+            self.project_folder_text_var.set(project_folder_path)
             
     def load_project(self):
         """Load project from the selected folder"""
-        folder = self.folder_var.get().strip()
-        if not folder or not os.path.exists(folder):
+        project_folder_path = self.project_folder_text_var.get().strip()
+        if not project_folder_path or not os.path.exists(project_folder_path):
             messagebox.showerror("Error", "Please select a valid project folder")
             return
             
-        self.project_folder = folder
+        self.dashboard_project_folder_path = project_folder_path
         self.scan_project_items()
         self.refresh_treeview()
-        self.status_var.set(f"Loaded {len(self.items_data)} items from {folder}")
+        self.dashboard_status_message_var.set(f"Loaded {len(self.dashboard_items_data)} items from {project_folder_path}")
         
     def populate_md_files(self):
         """Create .md files for item folders that don't have them, skipping exclusion folders"""
-        if not self.project_folder or not os.path.exists(self.project_folder):
+        if not self.dashboard_project_folder_path or not os.path.exists(self.dashboard_project_folder_path):
             messagebox.showerror("Error", "Please load a project folder first")
             return
             
-        created_count = 0
-        skipped_count = 0
+        created_markdown_file_count = 0
+        skipped_excluded_folder_count = 0
         
         try:
-            for item_name in os.listdir(self.project_folder):
-                item_path = os.path.join(self.project_folder, item_name)
+            for dashboard_item_name in os.listdir(self.dashboard_project_folder_path):
+                item_folder_path = os.path.join(self.dashboard_project_folder_path, dashboard_item_name)
                 
                 # Skip files, only process directories
-                if not os.path.isdir(item_path):
+                if not os.path.isdir(item_folder_path):
                     continue
                     
                 # Check if folder should be excluded
-                if self.should_exclude_folder(item_name):
-                    skipped_count += 1
+                if self.should_exclude_folder(dashboard_item_name):
+                    skipped_excluded_folder_count += 1
                     continue
                     
                 # Check if .md file already exists
-                md_file = os.path.join(item_path, f"{item_name}.md")
+                markdown_file_path = os.path.join(item_folder_path, f"{dashboard_item_name}.md")
                 
-                if not os.path.exists(md_file):
+                if not os.path.exists(markdown_file_path):
                     # Create the .md file with default property
-                    self.create_default_md_file(md_file, item_name)
-                    created_count += 1
+                    self.create_default_md_file(markdown_file_path, dashboard_item_name)
+                    created_markdown_file_count += 1
                     
             # Refresh the data after creating files
             self.scan_project_items()
             self.refresh_treeview()
             
-            message = f"Created {created_count} .md files"
-            if skipped_count > 0:
-                message += f" (skipped {skipped_count} excluded folders)"
+            populate_markdown_status_message = f"Created {created_markdown_file_count} .md files"
+            if skipped_excluded_folder_count > 0:
+                populate_markdown_status_message += f" (skipped {skipped_excluded_folder_count} excluded folders)"
                 
-            self.status_var.set(message)
+            self.dashboard_status_message_var.set(populate_markdown_status_message)
             
-            if created_count > 0:
-                messagebox.showinfo("Success", message)
+            if created_markdown_file_count > 0:
+                messagebox.showinfo("Success", populate_markdown_status_message)
             else:
                 messagebox.showinfo("Info", "All item folders already have .md files")
                 
-        except Exception as e:
-            messagebox.showerror("Error", f"Failed to populate .md files: {e}")
+        except Exception as populate_markdown_error:
+            messagebox.showerror("Error", f"Failed to populate .md files: {populate_markdown_error}")
             
-    def should_exclude_folder(self, folder_name):
+    def should_exclude_folder(self, item_folder_name):
         """Check if a folder should be excluded based on exclusion patterns"""
-        folder_lower = folder_name.lower()
+        item_folder_name_lowercase = item_folder_name.lower()
         
-        for pattern in self.exclusion_patterns:
-            if pattern.lower() in folder_lower or folder_lower.startswith(pattern.lower()):
+        for exclusion_pattern in self.dashboard_exclusion_patterns:
+            if exclusion_pattern.lower() in item_folder_name_lowercase or item_folder_name_lowercase.startswith(exclusion_pattern.lower()):
                 return True
                 
         return False
         
-    def create_default_md_file(self, file_path, item_name):
+    def create_default_md_file(self, markdown_file_path, dashboard_item_name):
         """Create a default .md file with basic property"""
-        current_time = datetime.now().strftime("%Y%m%d%H%M%S")
+        current_timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
         
-        default_content_start = "---"
-        default_content_status = "STATUS::new"
-        default_content_priority = "PRIORITY::3"
-        default_content_datemod = f"DATEMODIFIED::{current_time}"
-        default_content_end = "---"
-        default_content_title = f"# {item_name}"
-        default_content_body = ""
+        default_markdown_frontmatter_start = "---"
+        default_markdown_status_line = "STATUS::new"
+        default_markdown_priority_line = "PRIORITY::3"
+        default_markdown_datemodified_line = f"DATEMODIFIED::{current_timestamp}"
+        default_markdown_frontmatter_end = "---"
+        default_markdown_title_line = f"# {dashboard_item_name}"
+        default_markdown_body_text = ""
         
         # Combine all content parts with newlines
-        default_content = "\n".join([
-            default_content_start,
-            default_content_status,
-            default_content_priority,
-            default_content_datemod,
-            default_content_end,
+        default_markdown_file_content = "\n".join([
+            default_markdown_frontmatter_start,
+            default_markdown_status_line,
+            default_markdown_priority_line,
+            default_markdown_datemodified_line,
+            default_markdown_frontmatter_end,
             "",  # Empty line after front matter
-            default_content_title,
-            default_content_body
+            default_markdown_title_line,
+            default_markdown_body_text
         ])
         
         # Ensure the directory exists
-        os.makedirs(os.path.dirname(file_path), exist_ok=True)
+        os.makedirs(os.path.dirname(markdown_file_path), exist_ok=True)
         
         # Write the file
-        with open(file_path, 'w', encoding='utf-8') as f:
-            f.write(default_content)
+        with open(markdown_file_path, 'w', encoding='utf-8') as markdown_file_handle:
+            markdown_file_handle.write(default_markdown_file_content)
         
     def scan_project_items(self):
         """Scan the project folder for .md files in item subfolders"""
-        self.items_data = []
+        self.dashboard_items_data = []
         
-        if not os.path.exists(self.project_folder):
+        if not os.path.exists(self.dashboard_project_folder_path):
             return
             
-        for item_name in os.listdir(self.project_folder):
-            item_path = os.path.join(self.project_folder, item_name)
+        for dashboard_item_name in os.listdir(self.dashboard_project_folder_path):
+            item_folder_path = os.path.join(self.dashboard_project_folder_path, dashboard_item_name)
             
             # Skip files, only process directories
-            if not os.path.isdir(item_path):
+            if not os.path.isdir(item_folder_path):
                 continue
                 
             # Look for .md file with same name as folder
-            md_file = os.path.join(item_path, f"{item_name}.md")
+            markdown_file_path = os.path.join(item_folder_path, f"{dashboard_item_name}.md")
             
-            if os.path.exists(md_file):
-                item_data = self.parse_md_file(md_file, item_name)
-                if item_data:
-                    self.items_data.append(item_data)
+            if os.path.exists(markdown_file_path):
+                dashboard_item_data = self.parse_md_file(markdown_file_path, dashboard_item_name)
+                if dashboard_item_data:
+                    self.dashboard_items_data.append(dashboard_item_data)
                     
-    def parse_md_file(self, file_path, item_name):
+    def parse_md_file(self, markdown_file_path, dashboard_item_name):
         """Parse a .md file and extract property using double colon syntax from anywhere in the file"""
         try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                content = f.read()
+            with open(markdown_file_path, 'r', encoding='utf-8') as markdown_file_handle:
+                markdown_file_content = markdown_file_handle.read()
                 
             # Extract all property with double colon syntax from anywhere in the file
-            props = {}
-            lines = content.split('\n')
+            parsed_markdown_properties = {}
+            markdown_file_lines = markdown_file_content.split('\n')
             
             # Scan all lines for double colon property
-            for line in lines:
-                line = line.strip()
+            for markdown_file_line in markdown_file_lines:
+                markdown_file_line = markdown_file_line.strip()
                 # Look for KEY::VALUE pattern, but skip markdown headers and comments
-                if '::' in line and not line.startswith('#') and not line.startswith('<!--'):
+                if '::' in markdown_file_line and not markdown_file_line.startswith('#') and not markdown_file_line.startswith('<!--'):
                     # Split only on the first :: to handle values that might contain ::
-                    parts = line.split('::', 1)
-                    if len(parts) == 2:
-                        key = parts[0].strip()
-                        value = parts[1].strip()
+                    property_line_parts = markdown_file_line.split('::', 1)
+                    if len(property_line_parts) == 2:
+                        property_key = property_line_parts[0].strip()
+                        property_value = property_line_parts[1].strip()
                         # Only accept keys that look like property (uppercase, no spaces)
-                        if key.isupper() and ' ' not in key and (key.isalnum() or '_' in key):
-                            props[key] = value
+                        if property_key.isupper() and ' ' not in property_key and (property_key.isalnum() or '_' in property_key):
+                            parsed_markdown_properties[property_key] = property_value
             
             # For main content, we'll keep everything as-is since property can be anywhere
             # We'll just remove the property lines when displaying "clean" content if needed
-            main_content_lines = []
-            for line in lines:
-                line_stripped = line.strip()
+            markdown_main_content_lines = []
+            for markdown_file_line in markdown_file_lines:
+                stripped_markdown_file_line = markdown_file_line.strip()
                 # Skip property lines when building main content
-                if '::' in line_stripped and not line_stripped.startswith('#'):
-                    parts = line_stripped.split('::', 1)
-                    if len(parts) == 2:
-                        key = parts[0].strip()
-                        if key.isupper() and ' ' not in key and (key.isalnum() or '_' in key):
+                if '::' in stripped_markdown_file_line and not stripped_markdown_file_line.startswith('#'):
+                    property_line_parts = stripped_markdown_file_line.split('::', 1)
+                    if len(property_line_parts) == 2:
+                        property_key = property_line_parts[0].strip()
+                        if property_key.isupper() and ' ' not in property_key and (property_key.isalnum() or '_' in property_key):
                             continue  # Skip this property line
-                main_content_lines.append(line)
+                markdown_main_content_lines.append(markdown_file_line)
             
-            main_content = '\n'.join(main_content_lines).strip()
+            markdown_main_content = '\n'.join(markdown_main_content_lines).strip()
             
             return {
-                'name': item_name,
-                'file_path': file_path,
-                'property': props,
-                'content': main_content,
-                'full_content': content
+                'name': dashboard_item_name,
+                'file_path': markdown_file_path,
+                'property': parsed_markdown_properties,
+                'content': markdown_main_content,
+                'full_content': markdown_file_content
             }
             
-        except Exception as e:
-            print(f"Error parsing {file_path}: {e}")
+        except Exception as markdown_parse_error:
+            print(f"Error parsing {markdown_file_path}: {markdown_parse_error}")
             return None
             
+    #endregion
+
+    #region TABLE
     def refresh_treeview(self):
         """Refresh the treeview with current items data"""
         # Clear existing items
-        for item in self.tree.get_children():
-            self.tree.delete(item)
+        for treeview_item_id in self.dashboard_treeview.get_children():
+            self.dashboard_treeview.delete(treeview_item_id)
             
         # Add items
-        for item_data in self.items_data:
-            values = ["[ ]", item_data['name']]
+        for dashboard_item_data in self.dashboard_items_data:
+            treeview_row_values = ["[ ]", dashboard_item_data['name']]
             
             # Add property values
-            for field in self.property_fields:
-                value = item_data['property'].get(field, "")
-                values.append(value)
+            for property_field_key in self.dashboard_property_fields:
+                property_value = dashboard_item_data['property'].get(property_field_key, "")
+                treeview_row_values.append(property_value)
                 
-            self.tree.insert("", tk.END, values=values)
+            self.dashboard_treeview.insert("", tk.END, values=treeview_row_values)
             
-    def sort_by_column(self, column_name):
+    def sort_by_column(self, sort_column_name):
         """Sort the treeview by the specified column"""
         # End any current editing
         self.end_edit_cell()
         
         # Determine if we're reversing the sort
-        if self.sort_column == column_name:
-            self.sort_reverse = not self.sort_reverse
+        if self.current_sort_column_name == sort_column_name:
+            self.current_sort_reversed = not self.current_sort_reversed
         else:
-            self.sort_column = column_name
-            self.sort_reverse = False
+            self.current_sort_column_name = sort_column_name
+            self.current_sort_reversed = False
             
         # Get all items with their data
-        items_with_data = []
-        for item_id in self.tree.get_children():
-            values = self.tree.item(item_id)["values"]
-            items_with_data.append((item_id, values))
+        treeview_rows_with_data = []
+        for treeview_item_id in self.dashboard_treeview.get_children():
+            treeview_row_values = self.dashboard_treeview.item(treeview_item_id)["values"]
+            treeview_rows_with_data.append((treeview_item_id, treeview_row_values))
             
         # Determine column index for sorting
-        if column_name == "Item Name":
-            sort_index = 1
-        elif column_name in self.property_fields:
-            sort_index = self.property_fields.index(column_name) + 2  # +2 for Select and Item Name columns
+        if sort_column_name == "Item Name":
+            sort_column_index = 1
+        elif sort_column_name in self.dashboard_property_fields:
+            sort_column_index = self.dashboard_property_fields.index(sort_column_name) + 2  # +2 for Select and Item Name columns
         else:
             return  # Unknown column
             
         # Sort function that handles different data types
-        def sort_key(item):
-            values = item[1]
-            if sort_index >= len(values):
+        def sort_key(treeview_sort_entry):
+            treeview_row_values = treeview_sort_entry[1]
+            if sort_column_index >= len(treeview_row_values):
                 return ""
-            value = values[sort_index]
+            sortable_cell_value = treeview_row_values[sort_column_index]
             
             # Handle different data types for better sorting
-            if column_name == "PRIORITY":
+            if sort_column_name == "PRIORITY":
                 # Treat as numeric, empty as highest priority (0)
                 try:
-                    return int(value) if value else 0
+                    return int(sortable_cell_value) if sortable_cell_value else 0
                 except ValueError:
                     return 999  # Non-numeric priorities go to end
-            elif column_name == "DATEMODIFIED":
+            elif sort_column_name == "DATEMODIFIED":
                 # Sort dates chronologically
-                return value if value else "0"
-            elif column_name == "PROGRESS":
+                return sortable_cell_value if sortable_cell_value else "0"
+            elif sort_column_name == "PROGRESS":
                 # Treat as numeric
                 try:
-                    return int(value) if value else 0
+                    return int(sortable_cell_value) if sortable_cell_value else 0
                 except ValueError:
                     return 0
             else:
                 # String sorting (case-insensitive) - handle mixed types
-                if value:
-                    return str(value).lower()
+                if sortable_cell_value:
+                    return str(sortable_cell_value).lower()
                 else:
                     return ""
                 
         # Sort the items
-        items_with_data.sort(key=sort_key, reverse=self.sort_reverse)
+        treeview_rows_with_data.sort(key=sort_key, reverse=self.current_sort_reversed)
         
         # Clear and repopulate the treeview in sorted order
-        for item_id in self.tree.get_children():
-            self.tree.delete(item_id)
+        for treeview_item_id in self.dashboard_treeview.get_children():
+            self.dashboard_treeview.delete(treeview_item_id)
             
-        for item_id, values in items_with_data:
-            self.tree.insert("", tk.END, values=values)
+        for treeview_item_id, treeview_row_values in treeview_rows_with_data:
+            self.dashboard_treeview.insert("", tk.END, values=treeview_row_values)
             
         # Update column headers to show sort indicators
         self.update_column_headers()
         
         # Update status
-        sort_direction = "descending" if self.sort_reverse else "ascending"
-        self.status_var.set(f"Sorted by {column_name} ({sort_direction})")
+        sort_direction = "descending" if self.current_sort_reversed else "ascending"
+        self.dashboard_status_message_var.set(f"Sorted by {sort_column_name} ({sort_direction})")
         
     def update_column_headers(self):
         """Update column headers to show sort indicators"""
         # Reset all headers first
-        self.tree.heading("Item Name", text="Item Name")
-        for field in self.property_fields:
-            self.tree.heading(field, text=field)
+        self.dashboard_treeview.heading("Item Name", text="Item Name")
+        for property_field_key in self.dashboard_property_fields:
+            self.dashboard_treeview.heading(property_field_key, text=property_field_key)
             
         # Add sort indicator to current sort column
-        if self.sort_column:
-            indicator = " v" if self.sort_reverse else " ^"
-            current_text = self.sort_column + indicator
+        if self.current_sort_column_name:
+            sort_direction_indicator = " v" if self.current_sort_reversed else " ^"
+            sorted_column_heading_text = self.current_sort_column_name + sort_direction_indicator
             
-            if self.sort_column == "Item Name":
-                self.tree.heading("Item Name", text=current_text)
-            elif self.sort_column in self.property_fields:
-                self.tree.heading(self.sort_column, text=current_text)
+            if self.current_sort_column_name == "Item Name":
+                self.dashboard_treeview.heading("Item Name", text=sorted_column_heading_text)
+            elif self.current_sort_column_name in self.dashboard_property_fields:
+                self.dashboard_treeview.heading(self.current_sort_column_name, text=sorted_column_heading_text)
             
-    def on_tree_click(self, event):
+    #endregion
+
+    #region EVENTS
+    def on_tree_click(self, treeview_event):
         """Handle tree click events with multi-cell selection support"""
         # End any current editing
         self.end_edit_cell()
         
-        region = self.tree.identify_region(event.x, event.y)
-        if region == "cell":
-            column = self.tree.identify_column(event.x)
-            item = self.tree.identify_row(event.y)
-            col_index = int(column.replace('#', '')) - 1
+        treeview_click_region = self.dashboard_treeview.identify_region(treeview_event.x, treeview_event.y)
+        if treeview_click_region == "cell":
+            treeview_column_id = self.dashboard_treeview.identify_column(treeview_event.x)
+            treeview_item_id = self.dashboard_treeview.identify_row(treeview_event.y)
+            treeview_column_index = int(treeview_column_id.replace('#', '')) - 1
             
-            if column == "#1":  # Select column
-                self.toggle_item_selection(item)
-            elif column == "#2":  # Item name column
-                self.select_item_for_editing(item)
-            elif col_index >= 2:  # property columns
+            if treeview_column_id == "#1":  # Select column
+                self.toggle_item_selection(treeview_item_id)
+            elif treeview_column_id == "#2":  # Item name column
+                self.select_item_for_editing(treeview_item_id)
+            elif treeview_column_index >= 2:  # property columns
                 # Set the target column for batch editing
-                self.set_batch_edit_column(col_index)
+                self.set_batch_edit_column(treeview_column_index)
                 # Update status to show what will be batch edited
                 self.update_batch_edit_status()
                 
-    def on_tree_double_click(self, event):
+    def on_tree_double_click(self, treeview_event):
         """Handle double-click to start in-place editing"""
-        region = self.tree.identify_region(event.x, event.y)
-        if region == "cell":
-            column = self.tree.identify_column(event.x)
-            item = self.tree.identify_row(event.y)
+        treeview_click_region = self.dashboard_treeview.identify_region(treeview_event.x, treeview_event.y)
+        if treeview_click_region == "cell":
+            treeview_column_id = self.dashboard_treeview.identify_column(treeview_event.x)
+            treeview_item_id = self.dashboard_treeview.identify_row(treeview_event.y)
             
             # Only allow editing property columns (not select or item name)
-            col_index = int(column.replace('#', '')) - 1
-            if col_index >= 2:  # property columns start at index 2
-                self.start_edit_cell(event, item, column)
-            elif column == "#2":  # Item name column - open in editor panel
-                self.select_item_for_editing(item)
+            treeview_column_index = int(treeview_column_id.replace('#', '')) - 1
+            if treeview_column_index >= 2:  # property columns start at index 2
+                self.start_edit_cell(treeview_event, treeview_item_id, treeview_column_id)
+            elif treeview_column_id == "#2":  # Item name column - open in editor panel
+                self.select_item_for_editing(treeview_item_id)
                 
-    def on_tree_keypress(self, event):
+    def on_tree_keypress(self, treeview_key_event):
         """Handle keyboard shortcuts"""
-        if event.keysym == "space":
+        if treeview_key_event.keysym == "space":
             # Toggle selection with spacebar
-            selected = self.tree.selection()
-            if selected:
-                for item in selected:
-                    self.toggle_item_selection(item)
-        elif event.keysym == "Delete":
+            selected_treeview_item_ids = self.dashboard_treeview.selection()
+            if selected_treeview_item_ids:
+                for treeview_item_id in selected_treeview_item_ids:
+                    self.toggle_item_selection(treeview_item_id)
+        elif treeview_key_event.keysym == "Delete":
             # Clear selected cells
-            if self.selected_cells:
+            if self.selected_dashboard_cells:
                 self.clear_cell_selection()
             else:
                 self.clear_selected_cells()
-        elif event.keysym == "Escape":
+        elif treeview_key_event.keysym == "Escape":
             # Clear cell selection
             self.clear_cell_selection()
-        elif event.char and event.char.isprintable():
+        elif treeview_key_event.char and treeview_key_event.char.isprintable():
             # Start typing to edit cell
-            if self.selected_cells:
+            if self.selected_dashboard_cells:
                 # Start batch editing with the typed character
-                self.start_batch_edit_with_char(event.char)
+                self.start_batch_edit_with_char(treeview_key_event.char)
             else:
-                selected = self.tree.selection()
-                if len(selected) == 1:
+                selected_treeview_item_ids = self.dashboard_treeview.selection()
+                if len(selected_treeview_item_ids) == 1:
                     # Find the focused column and start editing
-                    self.start_edit_cell_with_char(selected[0], event.char)
+                    self.start_edit_cell_with_char(selected_treeview_item_ids[0], treeview_key_event.char)
                 
-    def on_tree_right_click(self, event):
+    def on_tree_right_click(self, treeview_event):
         """Handle right-click context menu"""
-        region = self.tree.identify_region(event.x, event.y)
-        if region == "cell":
-            item = self.tree.identify_row(event.y)
-            column = self.tree.identify_column(event.x)
+        treeview_click_region = self.dashboard_treeview.identify_region(treeview_event.x, treeview_event.y)
+        if treeview_click_region == "cell":
+            treeview_item_id = self.dashboard_treeview.identify_row(treeview_event.y)
+            treeview_column_id = self.dashboard_treeview.identify_column(treeview_event.x)
             
             # Select the item if not already selected
-            if item not in self.tree.selection():
-                self.tree.selection_set(item)
+            if treeview_item_id not in self.dashboard_treeview.selection():
+                self.dashboard_treeview.selection_set(treeview_item_id)
                 
-            self.show_context_menu(event, item, column)
+            self.show_context_menu(treeview_event, treeview_item_id, treeview_column_id)
             
-    def on_tree_enter(self, event):
+    def on_tree_enter(self, treeview_event):
         """Handle Enter key to start batch editing or confirm edit"""
-        if self.edit_entry:
+        if self.cell_edit_entry_widget:
             self.end_edit_cell()
         else:
-            selected = self.tree.selection()
-            if selected and self.batch_edit_column is not None:
+            selected_treeview_item_ids = self.dashboard_treeview.selection()
+            if selected_treeview_item_ids and self.batch_edit_column_index is not None:
                 # Start batch editing mode for selected rows and target column
                 self.start_batch_edit_mode_for_rows()
-            elif len(selected) == 1:
+            elif len(selected_treeview_item_ids) == 1:
                 # Start editing the first property column
-                self.start_edit_cell(event, selected[0], "#3")  # First property column
+                self.start_edit_cell(treeview_event, selected_treeview_item_ids[0], "#3")  # First property column
                 
-    def select_cell(self, item_id, col_index):
+    #endregion
+
+    #region BATCH
+    def select_cell(self, treeview_item_id, treeview_column_index):
         """Select a single cell for batch editing"""
-        self.selected_cells.add((item_id, col_index))
-        self.batch_edit_column = col_index
+        self.selected_dashboard_cells.add((treeview_item_id, treeview_column_index))
+        self.batch_edit_column_index = treeview_column_index
         self.update_cell_visual_feedback()
         self.update_status_for_selection()
         
-    def set_batch_edit_column(self, col_index):
+    def set_batch_edit_column(self, treeview_column_index):
         """Set the target column for batch editing based on selected rows"""
-        self.batch_edit_column = col_index
+        self.batch_edit_column_index = treeview_column_index
         # Clear any previous cell-specific selections since we're using row selection now
-        self.selected_cells.clear()
+        self.selected_dashboard_cells.clear()
         
     def update_batch_edit_status(self):
         """Update status bar to show batch edit info based on selected rows"""
-        selected_items = self.tree.selection()
-        if not selected_items or self.batch_edit_column is None:
-            self.status_var.set("Ready")
+        selected_treeview_item_ids = self.dashboard_treeview.selection()
+        if not selected_treeview_item_ids or self.batch_edit_column_index is None:
+            self.dashboard_status_message_var.set("Ready")
             return
             
-        field_name = self.property_fields[self.batch_edit_column - 2] if self.batch_edit_column >= 2 else "Unknown"
-        item_count = len(selected_items)
+        property_field_name = self.dashboard_property_fields[self.batch_edit_column_index - 2] if self.batch_edit_column_index >= 2 else "Unknown"
+        selected_item_count = len(selected_treeview_item_ids)
         
-        if item_count == 1:
-            self.status_var.set(f"Selected 1 item for {field_name} editing - Press Enter to edit")
+        if selected_item_count == 1:
+            self.dashboard_status_message_var.set(f"Selected 1 item for {property_field_name} editing - Press Enter to edit")
         else:
-            self.status_var.set(f"Selected {item_count} items for {field_name} batch editing - Press Enter to edit")
+            self.dashboard_status_message_var.set(f"Selected {selected_item_count} items for {property_field_name} batch editing - Press Enter to edit")
         
     def start_batch_edit_mode_for_rows(self):
         """Start batch editing mode for selected rows and target column"""
-        selected_items = self.tree.selection()
-        if not selected_items or self.batch_edit_column is None:
+        selected_treeview_item_ids = self.dashboard_treeview.selection()
+        if not selected_treeview_item_ids or self.batch_edit_column_index is None:
             return
             
-        field_name = self.property_fields[self.batch_edit_column - 2]
-        count = len(selected_items)
+        property_field_name = self.dashboard_property_fields[self.batch_edit_column_index - 2]
+        selected_item_count = len(selected_treeview_item_ids)
         
         # Create batch edit dialog
-        dialog = tk.Toplevel(self)
-        dialog.title(f"Batch Edit {field_name}")
-        dialog.geometry("400x200")
-        dialog.configure(bg="black")
-        dialog.transient(self)
-        dialog.grab_set()
+        batch_edit_dialog = tk.Toplevel(self)
+        batch_edit_dialog.title(f"Batch Edit {property_field_name}")
+        batch_edit_dialog.geometry("400x200")
+        batch_edit_dialog.configure(bg="black")
+        batch_edit_dialog.transient(self)
+        batch_edit_dialog.grab_set()
         
         # Center the dialog
-        dialog.geometry("+%d+%d" % (self.winfo_rootx() + 50, self.winfo_rooty() + 50))
+        batch_edit_dialog.geometry("+%d+%d" % (self.winfo_rootx() + 50, self.winfo_rooty() + 50))
         
         # Dialog content
-        ttk.Label(dialog, text=f"Set {field_name} for {count} selected items:", 
+        ttk.Label(batch_edit_dialog, text=f"Set {property_field_name} for {selected_item_count} selected items:", 
                  background="black", foreground="white").pack(pady=10)
         
         # Entry field
-        entry_var = tk.StringVar()
-        entry = tk.Entry(dialog, textvariable=entry_var, bg="#404040", fg="white", 
+        batch_edit_value_var = tk.StringVar()
+        batch_edit_entry_widget = tk.Entry(batch_edit_dialog, textvariable=batch_edit_value_var, bg="#404040", fg="white", 
                         insertbackground="white", selectbackground="#666666")
-        entry.pack(pady=10, padx=20, fill=tk.X)
-        entry.focus_set()
+        batch_edit_entry_widget.pack(pady=10, padx=20, fill=tk.X)
+        batch_edit_entry_widget.focus_set()
         
         # Buttons frame
-        button_frame = tk.Frame(dialog, bg="black")
-        button_frame.pack(pady=10)
+        batch_edit_button_frame = tk.Frame(batch_edit_dialog, bg="black")
+        batch_edit_button_frame.pack(pady=10)
         
         def apply_batch_edit():
-            new_value = entry_var.get().strip()
-            self.apply_batch_edit_to_rows(selected_items, field_name, new_value)
-            dialog.destroy()
+            new_property_value = batch_edit_value_var.get().strip()
+            self.apply_batch_edit_to_rows(selected_treeview_item_ids, property_field_name, new_property_value)
+            batch_edit_dialog.destroy()
             
         def cancel_batch_edit():
-            dialog.destroy()
+            batch_edit_dialog.destroy()
             
         # Buttons
-        tk.Button(button_frame, text="Apply", command=apply_batch_edit, 
+        tk.Button(batch_edit_button_frame, text="Apply", command=apply_batch_edit, 
                  bg="#404040", fg="white", activebackground="#666666").pack(side=tk.LEFT, padx=5)
-        tk.Button(button_frame, text="Cancel", command=cancel_batch_edit,
+        tk.Button(batch_edit_button_frame, text="Cancel", command=cancel_batch_edit,
                  bg="#404040", fg="white", activebackground="#666666").pack(side=tk.LEFT, padx=5)
         
         # Bind Enter key to apply
-        entry.bind('<Return>', lambda e: apply_batch_edit())
-        dialog.bind('<Escape>', lambda e: cancel_batch_edit())
+        batch_edit_entry_widget.bind('<Return>', lambda batch_edit_dialog_key_event: apply_batch_edit())
+        batch_edit_dialog.bind('<Escape>', lambda batch_edit_dialog_key_event: cancel_batch_edit())
         
-    def apply_batch_edit_to_rows(self, selected_items, field_name, new_value):
+    def apply_batch_edit_to_rows(self, selected_treeview_item_ids, property_field_name, new_property_value):
         """Apply batch edit to all selected rows for the specified field"""
-        updated_count = 0
+        updated_item_count = 0
         
-        for item_id in selected_items:
-            item_values = self.tree.item(item_id)["values"]
-            item_name = item_values[1]
+        for treeview_item_id in selected_treeview_item_ids:
+            treeview_row_values = self.dashboard_treeview.item(treeview_item_id)["values"]
+            dashboard_item_name = treeview_row_values[1]
             
             # Find the item data
-            item_data = next((item for item in self.items_data if item['name'] == item_name), None)
-            if not item_data:
+            dashboard_item_data = next((dashboard_item_data_candidate for dashboard_item_data_candidate in self.dashboard_items_data if dashboard_item_data_candidate['name'] == dashboard_item_name), None)
+            if not dashboard_item_data:
                 continue
                 
             # Update the property
-            item_data['property'][field_name] = new_value
+            dashboard_item_data['property'][property_field_name] = new_property_value
             
             # Save to file
-            if self.save_item_properties(item_data):
-                updated_count += 1
+            if self.save_item_properties(dashboard_item_data):
+                updated_item_count += 1
                 
                 # Update the treeview display
-                field_index = self.property_fields.index(field_name)
-                col_index = field_index + 2  # Account for checkbox and name columns
+                property_field_index = self.dashboard_property_fields.index(property_field_name)
+                treeview_column_index = property_field_index + 2  # Account for checkbox and name columns
                 
                 # Update the values in the treeview
-                updated_values = list(item_values)
-                updated_values[col_index] = new_value
-                self.tree.item(item_id, values=updated_values)
+                updated_treeview_row_values = list(treeview_row_values)
+                updated_treeview_row_values[treeview_column_index] = new_property_value
+                self.dashboard_treeview.item(treeview_item_id, values=updated_treeview_row_values)
         
         # Update status
-        self.status_var.set(f"Updated {field_name} for {updated_count} items")
+        self.dashboard_status_message_var.set(f"Updated {property_field_name} for {updated_item_count} items")
         
         # Clear batch edit state
-        self.batch_edit_column = None
+        self.batch_edit_column_index = None
         
-    def save_item_properties(self, item_data):
+    def save_item_properties(self, dashboard_item_data):
         """Save updated properties back to the .md file"""
         try:
-            md_file = item_data['file_path']
+            markdown_file_path = dashboard_item_data['file_path']
             
             # Read the current file content
-            with open(md_file, 'r', encoding='utf-8') as f:
-                content = f.read()
+            with open(markdown_file_path, 'r', encoding='utf-8') as markdown_file_handle:
+                markdown_file_content = markdown_file_handle.read()
             
-            lines = content.split('\n')
-            updated_lines = []
+            markdown_file_lines = markdown_file_content.split('\n')
+            updated_markdown_lines = []
             property_keys_updated = set()
             
             # Process each line, updating existing property or keeping as-is
-            for line in lines:
-                line_stripped = line.strip()
+            for markdown_file_line in markdown_file_lines:
+                stripped_markdown_file_line = markdown_file_line.strip()
                 
                 # Check if this is a property line
-                if '::' in line_stripped and not line_stripped.startswith('#') and not line_stripped.startswith('<!--'):
-                    parts = line_stripped.split('::', 1)
-                    if len(parts) == 2:
-                        key = parts[0].strip()
+                if '::' in stripped_markdown_file_line and not stripped_markdown_file_line.startswith('#') and not stripped_markdown_file_line.startswith('<!--'):
+                    property_line_parts = stripped_markdown_file_line.split('::', 1)
+                    if len(property_line_parts) == 2:
+                        property_key = property_line_parts[0].strip()
                         # Check if this is a valid property key that we might have updated
-                        if key.isupper() and ' ' not in key and (key.isalnum() or '_' in key):
-                            if key in item_data['property']:
+                        if property_key.isupper() and ' ' not in property_key and (property_key.isalnum() or '_' in property_key):
+                            if property_key in dashboard_item_data['property']:
                                 # Update this property line with new value
-                                new_value = item_data['property'][key]
+                                new_property_value = dashboard_item_data['property'][property_key]
                                 # Preserve original line indentation
-                                indent = line[:len(line) - len(line.lstrip())]
-                                updated_lines.append(f"{indent}{key}::{new_value}")
-                                property_keys_updated.add(key)
+                                original_line_indent = markdown_file_line[:len(markdown_file_line) - len(markdown_file_line.lstrip())]
+                                updated_markdown_lines.append(f"{original_line_indent}{property_key}::{new_property_value}")
+                                property_keys_updated.add(property_key)
                             else:
                                 # Keep the original line if we don't have this key in our property
-                                updated_lines.append(line)
+                                updated_markdown_lines.append(markdown_file_line)
                         else:
                             # Not a valid property key, keep original line
-                            updated_lines.append(line)
+                            updated_markdown_lines.append(markdown_file_line)
                     else:
                         # Not a proper :: format, keep original line
-                        updated_lines.append(line)
+                        updated_markdown_lines.append(markdown_file_line)
                 else:
                     # Not a property line, keep as-is
-                    updated_lines.append(line)
+                    updated_markdown_lines.append(markdown_file_line)
             
             # Add any new property keys that weren't in the original file
-            new_property_lines = []
-            for key, value in item_data['property'].items():
-                if key not in property_keys_updated and value:  # Only add non-empty values
-                    new_property_lines.append(f"{key}::{value}")
+            added_property_lines = []
+            for property_key, property_value in dashboard_item_data['property'].items():
+                if property_key not in property_keys_updated and property_value:  # Only add non-empty values
+                    added_property_lines.append(f"{property_key}::{property_value}")
             
             # If we have new property, add it at the top of the file
-            if new_property_lines:
+            if added_property_lines:
                 # Insert new property after any existing front matter or at the beginning
-                insert_index = 0
+                property_insert_line_index = 0
                 # Look for a good place to insert (after any existing property block)
-                for i, line in enumerate(updated_lines):
-                    if line.strip() and not line.strip().startswith('#') and '::' not in line:
-                        insert_index = i
+                for markdown_line_index, markdown_file_line in enumerate(updated_markdown_lines):
+                    if markdown_file_line.strip() and not markdown_file_line.strip().startswith('#') and '::' not in markdown_file_line:
+                        property_insert_line_index = markdown_line_index
                         break
                 
                 # Insert new property lines
-                for i, new_line in enumerate(new_property_lines):
-                    updated_lines.insert(insert_index + i, new_line)
+                for markdown_line_index, added_property_line in enumerate(added_property_lines):
+                    updated_markdown_lines.insert(property_insert_line_index + markdown_line_index, added_property_line)
             
             # Write the updated content back to the file
-            updated_content = '\n'.join(updated_lines)
-            with open(md_file, 'w', encoding='utf-8') as f:
-                f.write(updated_content)
+            updated_markdown_content = '\n'.join(updated_markdown_lines)
+            with open(markdown_file_path, 'w', encoding='utf-8') as markdown_file_handle:
+                markdown_file_handle.write(updated_markdown_content)
             
             return True
             
-        except Exception as e:
-            print(f"Error saving property for {item_data['name']}: {e}")
+        except Exception as property_save_error:
+            print(f"Error saving property for {dashboard_item_data['name']}: {property_save_error}")
             return False
         
     def clear_cell_selection(self):
         """Clear all cell selections"""
         # Restore original colors
-        for item_id, col_index in self.selected_cells:
-            self.restore_cell_color(item_id, col_index)
+        for treeview_item_id, treeview_column_index in self.selected_dashboard_cells:
+            self.restore_cell_color(treeview_item_id, treeview_column_index)
             
-        self.selected_cells.clear()
-        self.batch_edit_column = None
+        self.selected_dashboard_cells.clear()
+        self.batch_edit_column_index = None
         self.update_status_for_selection()
         
     def update_cell_visual_feedback(self):
         """Update visual feedback for selected cells"""
         # First restore all cells to normal
-        for item_id in self.tree.get_children():
-            for col_index in range(2, len(self.property_fields) + 2):
-                self.restore_cell_color(item_id, col_index)
+        for treeview_item_id in self.dashboard_treeview.get_children():
+            for treeview_column_index in range(2, len(self.dashboard_property_fields) + 2):
+                self.restore_cell_color(treeview_item_id, treeview_column_index)
                 
         # Highlight selected cells
-        for item_id, col_index in self.selected_cells:
-            self.highlight_cell(item_id, col_index)
+        for treeview_item_id, treeview_column_index in self.selected_dashboard_cells:
+            self.highlight_cell(treeview_item_id, treeview_column_index)
             
-    def highlight_cell(self, item_id, col_index):
+    def highlight_cell(self, treeview_item_id, treeview_column_index):
         """Highlight a cell to show it's selected for batch editing"""
         try:
             # Store original tags if not already stored
-            if item_id not in self.cell_colors:
-                self.cell_colors[item_id] = {}
+            if treeview_item_id not in self.cell_tag_backup_by_item_id:
+                self.cell_tag_backup_by_item_id[treeview_item_id] = {}
                 
             # Create a unique tag for this cell
-            tag_name = f"selected_cell_{item_id}_{col_index}"
+            selected_cell_tag_name = f"selected_cell_{treeview_item_id}_{treeview_column_index}"
             
             # Configure the tag with highlight colors
-            self.tree.tag_configure(tag_name, background="#4a6741", foreground="white")
+            self.dashboard_treeview.tag_configure(selected_cell_tag_name, background="#4a6741", foreground="white")
             
             # Apply the tag to the item
-            current_tags = list(self.tree.item(item_id, "tags"))
-            if tag_name not in current_tags:
-                current_tags.append(tag_name)
-                self.tree.item(item_id, tags=current_tags)
+            treeview_item_tag_names = list(self.dashboard_treeview.item(treeview_item_id, "tags"))
+            if selected_cell_tag_name not in treeview_item_tag_names:
+                treeview_item_tag_names.append(selected_cell_tag_name)
+                self.dashboard_treeview.item(treeview_item_id, tags=treeview_item_tag_names)
                 
-        except Exception as e:
-            print(f"Error highlighting cell: {e}")
+        except Exception as cell_highlight_error:
+            print(f"Error highlighting cell: {cell_highlight_error}")
             
-    def restore_cell_color(self, item_id, col_index):
+    def restore_cell_color(self, treeview_item_id, treeview_column_index):
         """Restore a cell to its original color"""
         try:
-            tag_name = f"selected_cell_{item_id}_{col_index}"
-            current_tags = list(self.tree.item(item_id, "tags"))
+            selected_cell_tag_name = f"selected_cell_{treeview_item_id}_{treeview_column_index}"
+            treeview_item_tag_names = list(self.dashboard_treeview.item(treeview_item_id, "tags"))
             
-            if tag_name in current_tags:
-                current_tags.remove(tag_name)
-                self.tree.item(item_id, tags=current_tags)
+            if selected_cell_tag_name in treeview_item_tag_names:
+                treeview_item_tag_names.remove(selected_cell_tag_name)
+                self.dashboard_treeview.item(treeview_item_id, tags=treeview_item_tag_names)
                 
-        except Exception as e:
-            print(f"Error restoring cell color: {e}")
+        except Exception as cell_color_restore_error:
+            print(f"Error restoring cell color: {cell_color_restore_error}")
             
     def update_status_for_selection(self):
         """Update status bar to show current selection info"""
-        if not self.selected_cells:
-            self.status_var.set("Ready")
+        if not self.selected_dashboard_cells:
+            self.dashboard_status_message_var.set("Ready")
             return
             
-        field_name = self.property_fields[self.batch_edit_column - 2] if self.batch_edit_column and self.batch_edit_column >= 2 else "Unknown"
-        cell_count = len(self.selected_cells)
+        property_field_name = self.dashboard_property_fields[self.batch_edit_column_index - 2] if self.batch_edit_column_index and self.batch_edit_column_index >= 2 else "Unknown"
+        selected_cell_count = len(self.selected_dashboard_cells)
         
         # Count unique items (rows) affected
-        unique_items = set(item_id for item_id, col_index in self.selected_cells)
-        item_count = len(unique_items)
+        selected_cell_item_ids = set(treeview_item_id for treeview_item_id, treeview_column_index in self.selected_dashboard_cells)
+        selected_item_count = len(selected_cell_item_ids)
         
-        if cell_count == 1:
-            self.status_var.set(f"Selected 1 cell in {field_name} column (1 item) - Press Enter to batch edit")
+        if selected_cell_count == 1:
+            self.dashboard_status_message_var.set(f"Selected 1 cell in {property_field_name} column (1 item) - Press Enter to batch edit")
         else:
-            if item_count == 1:
-                self.status_var.set(f"Selected {cell_count} cells in {field_name} column (1 item) - Press Enter to batch edit")
+            if selected_item_count == 1:
+                self.dashboard_status_message_var.set(f"Selected {selected_cell_count} cells in {property_field_name} column (1 item) - Press Enter to batch edit")
             else:
-                self.status_var.set(f"Selected {cell_count} cells in {field_name} column ({item_count} items) - Press Enter to batch edit")
+                self.dashboard_status_message_var.set(f"Selected {selected_cell_count} cells in {property_field_name} column ({selected_item_count} items) - Press Enter to batch edit")
             
-    def start_batch_edit_with_char(self, char):
+    def start_batch_edit_with_char(self, typed_edit_character):
         """Start batch editing and pre-fill with the typed character"""
-        if not self.selected_cells or self.batch_edit_column is None:
+        if not self.selected_dashboard_cells or self.batch_edit_column_index is None:
             return
             
-        field_name = self.property_fields[self.batch_edit_column - 2]
-        count = len(self.selected_cells)
+        property_field_name = self.dashboard_property_fields[self.batch_edit_column_index - 2]
+        selected_cell_count = len(self.selected_dashboard_cells)
         
         # Create batch edit dialog with pre-filled character
-        dialog = tk.Toplevel(self)
-        dialog.title(f"Batch Edit {field_name}")
-        dialog.geometry("400x200")
-        dialog.configure(bg="black")
-        dialog.transient(self)
-        dialog.grab_set()
+        batch_edit_dialog = tk.Toplevel(self)
+        batch_edit_dialog.title(f"Batch Edit {property_field_name}")
+        batch_edit_dialog.geometry("400x200")
+        batch_edit_dialog.configure(bg="black")
+        batch_edit_dialog.transient(self)
+        batch_edit_dialog.grab_set()
         
         # Center the dialog
-        dialog.geometry("+%d+%d" % (self.winfo_rootx() + 50, self.winfo_rooty() + 50))
+        batch_edit_dialog.geometry("+%d+%d" % (self.winfo_rootx() + 50, self.winfo_rooty() + 50))
         
         # Dialog content
-        ttk.Label(dialog, text=f"Set {field_name} for {count} selected items:", 
+        ttk.Label(batch_edit_dialog, text=f"Set {property_field_name} for {selected_cell_count} selected items:", 
                  background="black", foreground="white").pack(pady=10)
         
         # Entry field with pre-filled character
-        entry_var = tk.StringVar(value=char)
-        entry = tk.Entry(dialog, textvariable=entry_var, bg="#404040", fg="white", 
+        batch_edit_value_var = tk.StringVar(value=typed_edit_character)
+        batch_edit_entry_widget = tk.Entry(batch_edit_dialog, textvariable=batch_edit_value_var, bg="#404040", fg="white", 
                         insertbackground="white", selectbackground="#606060", font=('Arial', 12))
-        entry.pack(pady=10, padx=20, fill=tk.X)
-        entry.focus()
-        entry.icursor(tk.END)  # Position cursor at end
+        batch_edit_entry_widget.pack(pady=10, padx=20, fill=tk.X)
+        batch_edit_entry_widget.focus()
+        batch_edit_entry_widget.icursor(tk.END)  # Position cursor at end
         
         # Buttons
-        button_frame = tk.Frame(dialog, bg="black")
-        button_frame.pack(pady=10)
+        batch_edit_button_frame = tk.Frame(batch_edit_dialog, bg="black")
+        batch_edit_button_frame.pack(pady=10)
         
         def apply_batch_edit():
-            value = entry_var.get()
-            self.apply_batch_edit_value(value)
-            dialog.destroy()
+            batch_edit_value = batch_edit_value_var.get()
+            self.apply_batch_edit_value(batch_edit_value)
+            batch_edit_dialog.destroy()
             
         def cancel_batch_edit():
-            dialog.destroy()
+            batch_edit_dialog.destroy()
             
-        tk.Button(button_frame, text="Apply", command=apply_batch_edit, 
+        tk.Button(batch_edit_button_frame, text="Apply", command=apply_batch_edit, 
                  bg="#4a6741", fg="white", padx=20).pack(side=tk.LEFT, padx=5)
-        tk.Button(button_frame, text="Cancel", command=cancel_batch_edit, 
+        tk.Button(batch_edit_button_frame, text="Cancel", command=cancel_batch_edit, 
                  bg="#3c3c3c", fg="white", padx=20).pack(side=tk.LEFT, padx=5)
         
         # Bind Enter key
-        entry.bind("<Return>", lambda e: apply_batch_edit())
-        dialog.bind("<Escape>", lambda e: cancel_batch_edit())
+        batch_edit_entry_widget.bind("<Return>", lambda batch_edit_dialog_key_event: apply_batch_edit())
+        batch_edit_dialog.bind("<Escape>", lambda batch_edit_dialog_key_event: cancel_batch_edit())
         
-    def apply_batch_edit_value(self, value):
+    def apply_batch_edit_value(self, batch_edit_value):
         """Apply the batch edit value to all selected cells with safe sequential updates"""
-        if not self.selected_cells or self.batch_edit_column is None:
+        if not self.selected_dashboard_cells or self.batch_edit_column_index is None:
             return
             
-        field_name = self.property_fields[self.batch_edit_column - 2]
-        updated_count = 0
-        failed_count = 0
+        property_field_name = self.dashboard_property_fields[self.batch_edit_column_index - 2]
+        updated_item_count = 0
+        failed_item_count = 0
         
         # Update each selected cell sequentially to avoid file corruption
-        for item_id, col_index in self.selected_cells:
+        for treeview_item_id, treeview_column_index in self.selected_dashboard_cells:
             try:
                 # Update treeview display
-                values = list(self.tree.item(item_id)["values"])
-                if col_index < len(values):
-                    values[col_index] = value
-                    self.tree.item(item_id, values=values)
+                treeview_row_values = list(self.dashboard_treeview.item(treeview_item_id)["values"])
+                if treeview_column_index < len(treeview_row_values):
+                    treeview_row_values[treeview_column_index] = batch_edit_value
+                    self.dashboard_treeview.item(treeview_item_id, values=treeview_row_values)
                     
                     # Update data and save to file (sequential, not parallel)
-                    self.update_item_property(item_id, col_index - 2, value)
-                    updated_count += 1
+                    self.update_item_property(treeview_item_id, treeview_column_index - 2, batch_edit_value)
+                    updated_item_count += 1
                     
                     # Small delay to prevent file system overload
                     self.update_idletasks()
                     
-            except Exception as e:
-                print(f"Error updating item {item_id}: {e}")
-                failed_count += 1
+            except Exception as batch_cell_update_error:
+                print(f"Error updating item {treeview_item_id}: {batch_cell_update_error}")
+                failed_item_count += 1
                 
         # Clear selection after successful batch edit
         self.clear_cell_selection()
         
         # Update status
-        if failed_count == 0:
-            self.status_var.set(f"Successfully updated {field_name} for {updated_count} items")
+        if failed_item_count == 0:
+            self.dashboard_status_message_var.set(f"Successfully updated {property_field_name} for {updated_item_count} items")
         else:
-            self.status_var.set(f"Updated {updated_count} items, {failed_count} failed")
+            self.dashboard_status_message_var.set(f"Updated {updated_item_count} items, {failed_item_count} failed")
                 
-    def start_edit_cell(self, event=None, item_id=None, column=None):
+    #endregion
+
+    #region CELLS
+    def start_edit_cell(self, treeview_event=None, treeview_item_id=None, treeview_column_id=None):
         """Start in-place editing of a cell"""
         # End any current editing first
         self.end_edit_cell()
         
         # Determine what to edit
-        if item_id is None or column is None:
-            if event:
-                region = self.tree.identify_region(event.x, event.y)
-                if region == "cell":
-                    column = self.tree.identify_column(event.x, event.y)
-                    item_id = self.tree.identify_row(event.y)
+        if treeview_item_id is None or treeview_column_id is None:
+            if treeview_event:
+                treeview_click_region = self.dashboard_treeview.identify_region(treeview_event.x, treeview_event.y)
+                if treeview_click_region == "cell":
+                    treeview_column_id = self.dashboard_treeview.identify_column(treeview_event.x, treeview_event.y)
+                    treeview_item_id = self.dashboard_treeview.identify_row(treeview_event.y)
             else:
                 # Use current selection
-                selected = self.tree.selection()
-                if selected:
-                    item_id = selected[0]
-                    column = "#3"  # Default to first property column
+                selected_treeview_item_ids = self.dashboard_treeview.selection()
+                if selected_treeview_item_ids:
+                    treeview_item_id = selected_treeview_item_ids[0]
+                    treeview_column_id = "#3"  # Default to first property column
                     
-        if not item_id or not column:
+        if not treeview_item_id or not treeview_column_id:
             return
             
         # Only allow editing property columns
-        col_index = int(column.replace('#', '')) - 1
-        if col_index < 2:  # Skip select and item name columns
+        treeview_column_index = int(treeview_column_id.replace('#', '')) - 1
+        if treeview_column_index < 2:  # Skip select and item name columns
             return
             
         # Get current value
-        values = self.tree.item(item_id)["values"]
-        if col_index >= len(values):
+        treeview_row_values = self.dashboard_treeview.item(treeview_item_id)["values"]
+        if treeview_column_index >= len(treeview_row_values):
             return
             
-        current_value = values[col_index]
+        current_cell_value = treeview_row_values[treeview_column_index]
         
         # Get cell position
-        bbox = self.tree.bbox(item_id, column)
-        if not bbox:
+        cell_bounding_box = self.dashboard_treeview.bbox(treeview_item_id, treeview_column_id)
+        if not cell_bounding_box:
             return
             
         # Create entry widget for editing
-        self.edit_item = item_id
-        self.edit_column = column
+        self.edited_cell_item_id = treeview_item_id
+        self.edited_cell_column_id = treeview_column_id
         
-        self.edit_entry = tk.Entry(self.tree, bg="#404040", fg="white", insertbackground="white")
-        self.edit_entry.place(x=bbox[0], y=bbox[1], width=bbox[2], height=bbox[3])
-        self.edit_entry.insert(0, current_value)
-        self.edit_entry.select_range(0, tk.END)
-        self.edit_entry.focus()
+        self.cell_edit_entry_widget = tk.Entry(self.dashboard_treeview, bg="#404040", fg="white", insertbackground="white")
+        self.cell_edit_entry_widget.place(x=cell_bounding_box[0], y=cell_bounding_box[1], width=cell_bounding_box[2], height=cell_bounding_box[3])
+        self.cell_edit_entry_widget.insert(0, current_cell_value)
+        self.cell_edit_entry_widget.select_range(0, tk.END)
+        self.cell_edit_entry_widget.focus()
         
         # Bind events
-        self.edit_entry.bind("<Return>", lambda e: self.end_edit_cell(save=True))
-        self.edit_entry.bind("<Escape>", lambda e: self.end_edit_cell(save=False))
-        self.edit_entry.bind("<FocusOut>", lambda e: self.end_edit_cell(save=True))
+        self.cell_edit_entry_widget.bind("<Return>", lambda cell_edit_entry_event: self.end_edit_cell(save_cell_value=True))
+        self.cell_edit_entry_widget.bind("<Escape>", lambda cell_edit_entry_event: self.end_edit_cell(save_cell_value=False))
+        self.cell_edit_entry_widget.bind("<FocusOut>", lambda cell_edit_entry_event: self.end_edit_cell(save_cell_value=True))
         
-    def start_edit_cell_with_char(self, item_id, char):
+    def start_edit_cell_with_char(self, treeview_item_id, typed_edit_character):
         """Start editing a cell and insert the typed character"""
-        self.start_edit_cell(item_id=item_id, column="#3")  # Default to first property column
-        if self.edit_entry:
-            self.edit_entry.delete(0, tk.END)
-            self.edit_entry.insert(0, char)
+        self.start_edit_cell(treeview_item_id=treeview_item_id, treeview_column_id="#3")  # Default to first property column
+        if self.cell_edit_entry_widget:
+            self.cell_edit_entry_widget.delete(0, tk.END)
+            self.cell_edit_entry_widget.insert(0, typed_edit_character)
             
-    def end_edit_cell(self, save=True):
+    def end_edit_cell(self, save_cell_value=True):
         """End in-place editing and optionally save the value"""
-        if not self.edit_entry:
+        if not self.cell_edit_entry_widget:
             return
             
-        if save and self.edit_item and self.edit_column:
+        if save_cell_value and self.edited_cell_item_id and self.edited_cell_column_id:
             # Get new value
-            new_value = self.edit_entry.get()
+            new_property_value = self.cell_edit_entry_widget.get()
             
             # Update the treeview
-            values = list(self.tree.item(self.edit_item)["values"])
-            col_index = int(self.edit_column.replace('#', '')) - 1
-            values[col_index] = new_value
-            self.tree.item(self.edit_item, values=values)
+            treeview_row_values = list(self.dashboard_treeview.item(self.edited_cell_item_id)["values"])
+            treeview_column_index = int(self.edited_cell_column_id.replace('#', '')) - 1
+            treeview_row_values[treeview_column_index] = new_property_value
+            self.dashboard_treeview.item(self.edited_cell_item_id, values=treeview_row_values)
             
             # Update the data and save to file
-            self.update_item_property(self.edit_item, col_index - 2, new_value)  # -2 because property starts at index 2
+            self.update_item_property(self.edited_cell_item_id, treeview_column_index - 2, new_property_value)  # -2 because property starts at index 2
             
         # Clean up
-        if self.edit_entry:
-            self.edit_entry.destroy()
-        self.edit_entry = None
-        self.edit_item = None
-        self.edit_column = None
+        if self.cell_edit_entry_widget:
+            self.cell_edit_entry_widget.destroy()
+        self.cell_edit_entry_widget = None
+        self.edited_cell_item_id = None
+        self.edited_cell_column_id = None
         
     def clear_selected_cells(self):
         """Clear the values of selected cells"""
-        selected_items = self.tree.selection()
-        if not selected_items:
+        selected_treeview_item_ids = self.dashboard_treeview.selection()
+        if not selected_treeview_item_ids:
             return
             
         # For now, clear the first property column of selected items
-        for item_id in selected_items:
-            values = list(self.tree.item(item_id)["values"])
-            if len(values) > 2:  # Has property columns
-                values[2] = ""  # Clear first property column (STATUS)
-                self.tree.item(item_id, values=values)
-                self.update_item_property(item_id, 0, "")  # Update STATUS field
+        for treeview_item_id in selected_treeview_item_ids:
+            treeview_row_values = list(self.dashboard_treeview.item(treeview_item_id)["values"])
+            if len(treeview_row_values) > 2:  # Has property columns
+                treeview_row_values[2] = ""  # Clear first property column (STATUS)
+                self.dashboard_treeview.item(treeview_item_id, values=treeview_row_values)
+                self.update_item_property(treeview_item_id, 0, "")  # Update STATUS field
                 
-    def show_context_menu(self, event, item_id, column):
+    def show_context_menu(self, treeview_event, treeview_item_id, treeview_column_id):
         """Show context menu for spreadsheet operations"""
-        context_menu = tk.Menu(self, tearoff=0, bg="#3c3c3c", fg="white")
+        dashboard_context_menu = tk.Menu(self, tearoff=0, bg="#3c3c3c", fg="white")
         
         # Get column info
-        col_index = int(column.replace('#', '')) - 1
-        if col_index >= 2:  # property column
-            field_name = self.property_fields[col_index - 2]
+        treeview_column_index = int(treeview_column_id.replace('#', '')) - 1
+        if treeview_column_index >= 2:  # property column
+            property_field_name = self.dashboard_property_fields[treeview_column_index - 2]
             
-            context_menu.add_command(label=f"Edit {field_name}", 
-                                   command=lambda: self.start_edit_cell(item_id=item_id, column=column))
-            context_menu.add_separator()
+            dashboard_context_menu.add_command(label=f"Edit {property_field_name}", 
+                                   command=lambda: self.start_edit_cell(treeview_item_id=treeview_item_id, treeview_column_id=treeview_column_id))
+            dashboard_context_menu.add_separator()
             
             # Quick set options for common fields
-            if field_name == "STATUS":
-                for status in ["new", "working", "review", "done", "blocked"]:
-                    context_menu.add_command(label=f"Set to '{status}'", 
-                                           command=lambda s=status: self.set_selected_field_value(field_name, s))
-            elif field_name == "PRIORITY":
-                for priority in ["1", "2", "3", "4", "5"]:
-                    context_menu.add_command(label=f"Priority {priority}", 
-                                           command=lambda p=priority: self.set_selected_field_value(field_name, p))
+            if property_field_name == "STATUS":
+                for status_choice in ["new", "working", "review", "done", "blocked"]:
+                    dashboard_context_menu.add_command(label=f"Set to '{status_choice}'", 
+                                           command=lambda selected_status_choice=status_choice: self.set_selected_field_value(property_field_name, selected_status_choice))
+            elif property_field_name == "PRIORITY":
+                for priority_choice in ["1", "2", "3", "4", "5"]:
+                    dashboard_context_menu.add_command(label=f"Priority {priority_choice}", 
+                                           command=lambda selected_priority_choice=priority_choice: self.set_selected_field_value(property_field_name, selected_priority_choice))
                                            
-        context_menu.add_separator()
-        context_menu.add_command(label="Clear Cell", command=lambda: self.clear_cell(item_id, col_index))
+        dashboard_context_menu.add_separator()
+        dashboard_context_menu.add_command(label="Clear Cell", command=lambda: self.clear_cell(treeview_item_id, treeview_column_index))
         
         try:
-            context_menu.tk_popup(event.x_root, event.y_root)
+            dashboard_context_menu.tk_popup(treeview_event.x_root, treeview_event.y_root)
         finally:
-            context_menu.grab_release()
+            dashboard_context_menu.grab_release()
             
-    def set_selected_field_value(self, field_name, value):
+    def set_selected_field_value(self, property_field_name, new_property_value):
         """Set a field value for all selected items"""
-        selected_items = self.tree.selection()
-        if not selected_items:
+        selected_treeview_item_ids = self.dashboard_treeview.selection()
+        if not selected_treeview_item_ids:
             return
             
-        field_index = self.property_fields.index(field_name) if field_name in self.property_fields else -1
-        if field_index == -1:
+        property_field_index = self.dashboard_property_fields.index(property_field_name) if property_field_name in self.dashboard_property_fields else -1
+        if property_field_index == -1:
             return
             
-        updated_count = 0
-        for item_id in selected_items:
+        updated_item_count = 0
+        for treeview_item_id in selected_treeview_item_ids:
             # Update treeview
-            values = list(self.tree.item(item_id)["values"])
-            col_index = field_index + 2  # +2 because property starts at column 2
-            if col_index < len(values):
-                values[col_index] = value
-                self.tree.item(item_id, values=values)
+            treeview_row_values = list(self.dashboard_treeview.item(treeview_item_id)["values"])
+            treeview_column_index = property_field_index + 2  # +2 because property starts at column 2
+            if treeview_column_index < len(treeview_row_values):
+                treeview_row_values[treeview_column_index] = new_property_value
+                self.dashboard_treeview.item(treeview_item_id, values=treeview_row_values)
                 
                 # Update data and save
-                self.update_item_property(item_id, field_index, value)
-                updated_count += 1
+                self.update_item_property(treeview_item_id, property_field_index, new_property_value)
+                updated_item_count += 1
                 
-        self.status_var.set(f"Updated {field_name} for {updated_count} items")
+        self.dashboard_status_message_var.set(f"Updated {property_field_name} for {updated_item_count} items")
         
-    def clear_cell(self, item_id, col_index):
+    def clear_cell(self, treeview_item_id, treeview_column_index):
         """Clear a specific cell"""
-        if col_index >= 2:  # Only property columns
-            values = list(self.tree.item(item_id)["values"])
-            if col_index < len(values):
-                values[col_index] = ""
-                self.tree.item(item_id, values=values)
-                self.update_item_property(item_id, col_index - 2, "")
+        if treeview_column_index >= 2:  # Only property columns
+            treeview_row_values = list(self.dashboard_treeview.item(treeview_item_id)["values"])
+            if treeview_column_index < len(treeview_row_values):
+                treeview_row_values[treeview_column_index] = ""
+                self.dashboard_treeview.item(treeview_item_id, values=treeview_row_values)
+                self.update_item_property(treeview_item_id, treeview_column_index - 2, "")
                 
-    def update_item_property(self, item_id, field_index, new_value):
+    def update_item_property(self, treeview_item_id, property_field_index, new_property_value):
         """Update an item's properties and save to file"""
-        print(f"DEBUG: update_item_property called - item_id: {item_id}, field_index: {field_index}, new_value: '{new_value}'")
+        print(f"DEBUG: update_item_property called - item_id: {treeview_item_id}, field_index: {property_field_index}, new_value: '{new_property_value}'")
         
         # Get item name
-        values = self.tree.item(item_id)["values"]
-        item_name = values[1]
-        print(f"DEBUG: Updating item: {item_name}")
+        treeview_row_values = self.dashboard_treeview.item(treeview_item_id)["values"]
+        dashboard_item_name = treeview_row_values[1]
+        print(f"DEBUG: Updating item: {dashboard_item_name}")
         
         # Find the item data
-        item_data = next((item for item in self.items_data if item['name'] == item_name), None)
-        if not item_data:
-            print(f"ERROR: Could not find item data for {item_name}")
+        dashboard_item_data = next((dashboard_item_data_candidate for dashboard_item_data_candidate in self.dashboard_items_data if dashboard_item_data_candidate['name'] == dashboard_item_name), None)
+        if not dashboard_item_data:
+            print(f"ERROR: Could not find item data for {dashboard_item_name}")
             return
         
-        print(f"DEBUG: Found item data with keys: {list(item_data.keys())}")
+        print(f"DEBUG: Found item data with keys: {list(dashboard_item_data.keys())}")
             
         # Update properties
-        if field_index < len(self.property_fields):
-            field_name = self.property_fields[field_index]
-            print(f"DEBUG: Updating field '{field_name}' to '{new_value}'")
-            print(f"DEBUG: Current property keys: {list(item_data.get('property', {}).keys())}")
+        if property_field_index < len(self.dashboard_property_fields):
+            property_field_name = self.dashboard_property_fields[property_field_index]
+            print(f"DEBUG: Updating field '{property_field_name}' to '{new_property_value}'")
+            print(f"DEBUG: Current property keys: {list(dashboard_item_data.get('property', {}).keys())}")
             
-            if 'property' not in item_data:
-                print(f"ERROR: Item data missing 'property' key for {item_name}")
-                print(f"ERROR: Available keys: {list(item_data.keys())}")
+            if 'property' not in dashboard_item_data:
+                print(f"ERROR: Item data missing 'property' key for {dashboard_item_name}")
+                print(f"ERROR: Available keys: {list(dashboard_item_data.keys())}")
                 return
                 
-            item_data['property'][field_name] = new_value
-            print(f"DEBUG: Successfully set {field_name} = '{new_value}'")
+            dashboard_item_data['property'][property_field_name] = new_property_value
+            print(f"DEBUG: Successfully set {property_field_name} = '{new_property_value}'")
             
             # Auto-update DATEMODIFIED
-            current_time = datetime.now().strftime("%Y%m%d%H%M%S")
-            item_data['property']['DATEMODIFIED'] = current_time
-            print(f"DEBUG: Updated DATEMODIFIED to {current_time}")
+            current_timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+            dashboard_item_data['property']['DATEMODIFIED'] = current_timestamp
+            print(f"DEBUG: Updated DATEMODIFIED to {current_timestamp}")
             
             # Save to file
             try:
-                print(f"DEBUG: Attempting to save item {item_name} to disk")
-                self.save_item_to_disk(item_data)
-                print(f"DEBUG: Successfully saved {item_name} to disk")
+                print(f"DEBUG: Attempting to save item {dashboard_item_name} to disk")
+                self.save_item_to_disk(dashboard_item_data)
+                print(f"DEBUG: Successfully saved {dashboard_item_name} to disk")
                 
                 # Update DATEMODIFIED in treeview if it's visible
-                if 'DATEMODIFIED' in self.property_fields:
-                    datemod_index = self.property_fields.index('DATEMODIFIED') + 2
-                    if datemod_index < len(values):
-                        values = list(self.tree.item(item_id)["values"])
-                        values[datemod_index] = current_time
-                        self.tree.item(item_id, values=values)
+                if 'DATEMODIFIED' in self.dashboard_property_fields:
+                    datemodified_column_index = self.dashboard_property_fields.index('DATEMODIFIED') + 2
+                    if datemodified_column_index < len(treeview_row_values):
+                        treeview_row_values = list(self.dashboard_treeview.item(treeview_item_id)["values"])
+                        treeview_row_values[datemodified_column_index] = current_timestamp
+                        self.dashboard_treeview.item(treeview_item_id, values=treeview_row_values)
                         
-            except Exception as e:
-                print(f"ERROR: Exception occurred while saving {item_name}:")
-                print(f"ERROR: Exception type: {type(e).__name__}")
-                print(f"ERROR: Exception message: {str(e)}")
-                print(f"ERROR: Item data structure: {item_data}")
+            except Exception as item_property_save_error:
+                print(f"ERROR: Exception occurred while saving {dashboard_item_name}:")
+                print(f"ERROR: Exception type: {type(item_property_save_error).__name__}")
+                print(f"ERROR: Exception message: {str(item_property_save_error)}")
+                print(f"ERROR: Item data structure: {dashboard_item_data}")
                 import traceback
-                print(f"ERROR: Full traceback:")
+                print("ERROR: Full traceback:")
                 traceback.print_exc()
-                messagebox.showerror("Error", f"Failed to save {item_name}: {e}")
+                messagebox.showerror("Error", f"Failed to save {dashboard_item_name}: {item_property_save_error}")
                 
-    def toggle_item_selection(self, item_id):
+    #endregion
+
+    #region ITEMS
+    def toggle_item_selection(self, treeview_item_id):
         """Toggle selection state of an item"""
-        current_values = list(self.tree.item(item_id)["values"])
+        current_treeview_row_values = list(self.dashboard_treeview.item(treeview_item_id)["values"])
         
-        if item_id in self.selected_items:
-            self.selected_items.remove(item_id)
-            current_values[0] = "[ ]"
+        if treeview_item_id in self.selected_dashboard_item_ids:
+            self.selected_dashboard_item_ids.remove(treeview_item_id)
+            current_treeview_row_values[0] = "[ ]"
         else:
-            self.selected_items.add(item_id)
-            current_values[0] = "[x]"
+            self.selected_dashboard_item_ids.add(treeview_item_id)
+            current_treeview_row_values[0] = "[x]"
             
-        self.tree.item(item_id, values=current_values)
+        self.dashboard_treeview.item(treeview_item_id, values=current_treeview_row_values)
         
-    def select_item_for_editing(self, item_id):
+    def select_item_for_editing(self, treeview_item_id):
         """Select an item for editing in the right panel"""
-        item_values = self.tree.item(item_id)["values"]
-        item_name = item_values[1]
+        treeview_row_values = self.dashboard_treeview.item(treeview_item_id)["values"]
+        dashboard_item_name = treeview_row_values[1]
         
         # Find the item data
-        item_data = next((item for item in self.items_data if item['name'] == item_name), None)
-        if not item_data:
-            print(f"Warning: Could not find item data for {item_name}")
+        dashboard_item_data = next((dashboard_item_data_candidate for dashboard_item_data_candidate in self.dashboard_items_data if dashboard_item_data_candidate['name'] == dashboard_item_name), None)
+        if not dashboard_item_data:
+            print(f"Warning: Could not find item data for {dashboard_item_name}")
             return
             
-        self.current_item = item_data
-        self.current_item_var.set(f"Editing: {item_name}")
+        self.current_item_data = dashboard_item_data
+        self.current_item_label_var.set(f"Editing: {dashboard_item_name}")
         
         # Update property fields in the right panel
-        for field in self.property_fields[:4]:  # First 4 fields for quick edit
-            if field in self.property_vars:
-                value = item_data['property'].get(field, "")
-                self.property_vars[field].set(value)
+        for property_field_key in self.dashboard_property_fields[:4]:  # First 4 fields for quick edit
+            if property_field_key in self.quick_property_vars:
+                property_value = dashboard_item_data['property'].get(property_field_key, "")
+                self.quick_property_vars[property_field_key].set(property_value)
                 
         # Update content editor with full content
-        self.content_text.delete("1.0", tk.END)
-        self.content_text.insert("1.0", item_data['full_content'])
+        self.item_content_text_widget.delete("1.0", tk.END)
+        self.item_content_text_widget.insert("1.0", dashboard_item_data['full_content'])
         
         # Update status
-        self.status_var.set(f"Selected item: {item_name}")
+        self.dashboard_status_message_var.set(f"Selected item: {dashboard_item_name}")
         
-    def on_property_change(self, field):
+    def on_property_change(self, property_field_key):
         """Handle property field changes"""
-        if not self.current_item:
+        if not self.current_item_data:
             return
             
-        new_value = self.property_vars[field].get()
-        self.current_item['property'][field] = new_value
+        new_property_value = self.quick_property_vars[property_field_key].get()
+        self.current_item_data['property'][property_field_key] = new_property_value
         
         # Update the treeview
-        self.update_treeview_item(self.current_item['name'])
+        self.update_treeview_item(self.current_item_data['name'])
         
         # Auto-save
         self.save_current_item()
         
-    def on_content_change(self, event):
+    def on_content_change(self, content_change_event):
         """Handle content editor changes"""
-        if not self.current_item:
+        if not self.current_item_data:
             return
             
         # Update the full content
-        self.current_item['full_content'] = self.content_text.get("1.0", tk.END + "-1c")
+        self.current_item_data['full_content'] = self.item_content_text_widget.get("1.0", tk.END + "-1c")
         
-    def update_treeview_item(self, item_name):
+    def update_treeview_item(self, dashboard_item_name):
         """Update a specific item in the treeview"""
-        for item_id in self.tree.get_children():
-            values = self.tree.item(item_id)["values"]
-            if values[1] == item_name:
+        for treeview_item_id in self.dashboard_treeview.get_children():
+            treeview_row_values = self.dashboard_treeview.item(treeview_item_id)["values"]
+            if treeview_row_values[1] == dashboard_item_name:
                 # Update the values
-                item_data = next((item for item in self.items_data if item['name'] == item_name), None)
-                if item_data:
-                    new_values = [values[0], item_name]  # Keep selection state and name
-                    for field in self.property_fields:
-                        new_values.append(item_data['property'].get(field, ""))
-                    self.tree.item(item_id, values=new_values)
+                dashboard_item_data = next((dashboard_item_data_candidate for dashboard_item_data_candidate in self.dashboard_items_data if dashboard_item_data_candidate['name'] == dashboard_item_name), None)
+                if dashboard_item_data:
+                    updated_treeview_row_values = [treeview_row_values[0], dashboard_item_name]  # Keep selection state and name
+                    for property_field_key in self.dashboard_property_fields:
+                        updated_treeview_row_values.append(dashboard_item_data['property'].get(property_field_key, ""))
+                    self.dashboard_treeview.item(treeview_item_id, values=updated_treeview_row_values)
                 break
                 
     def save_current_item(self):
         """Save the currently selected item to disk"""
-        if not self.current_item:
+        if not self.current_item_data:
             return
             
         try:
             # Reconstruct the file content with property front matter
-            content_lines = []
+            output_markdown_content_lines = []
             
             # Add properties with double colon syntax
-            for field in self.property_fields:
-                if field in self.current_item['property'] and self.current_item['property'][field]:
-                    content_lines.append(f"{field}::{self.current_item['property'][field]}")
+            for property_field_key in self.dashboard_property_fields:
+                if property_field_key in self.current_item_data['property'] and self.current_item_data['property'][property_field_key]:
+                    output_markdown_content_lines.append(f"{property_field_key}::{self.current_item_data['property'][property_field_key]}")
                     
             # Add a blank line before main content if there's property
-            if content_lines:
-                content_lines.append("")
+            if output_markdown_content_lines:
+                output_markdown_content_lines.append("")
                 
             # Add main content (everything after property)
-            full_content = self.current_item['full_content']
-            lines = full_content.split('\n')
+            full_markdown_content = self.current_item_data['full_content']
+            markdown_file_lines = full_markdown_content.split('\n')
             
             # Find where main content starts (after property)
-            main_start = 0
-            for i, line in enumerate(lines):
-                if '::' not in line or line.startswith('#'):
-                    main_start = i
+            markdown_main_content_start_index = 0
+            for markdown_line_index, markdown_file_line in enumerate(markdown_file_lines):
+                if '::' not in markdown_file_line or markdown_file_line.startswith('#'):
+                    markdown_main_content_start_index = markdown_line_index
                     break
                     
             # Skip empty lines at the start of main content
-            while main_start < len(lines) and lines[main_start].strip() == '':
-                main_start += 1
+            while markdown_main_content_start_index < len(markdown_file_lines) and markdown_file_lines[markdown_main_content_start_index].strip() == '':
+                markdown_main_content_start_index += 1
                 
-            if main_start < len(lines):
-                content_lines.extend(lines[main_start:])
+            if markdown_main_content_start_index < len(markdown_file_lines):
+                output_markdown_content_lines.extend(markdown_file_lines[markdown_main_content_start_index:])
                 
             # Write to file
-            final_content = '\n'.join(content_lines)
-            with open(self.current_item['file_path'], 'w', encoding='utf-8') as f:
-                f.write(final_content)
+            final_markdown_file_content = '\n'.join(output_markdown_content_lines)
+            with open(self.current_item_data['file_path'], 'w', encoding='utf-8') as markdown_file_handle:
+                markdown_file_handle.write(final_markdown_file_content)
                 
             # Update DATEMODIFIED
-            current_time = datetime.now().strftime("%Y%m%d%H%M%S")
-            self.current_item['property']['DATEMODIFIED'] = current_time
+            current_timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+            self.current_item_data['property']['DATEMODIFIED'] = current_timestamp
             
-            if 'DATEMODIFIED' in self.property_vars:
-                self.property_vars['DATEMODIFIED'].set(current_time)
+            if 'DATEMODIFIED' in self.quick_property_vars:
+                self.quick_property_vars['DATEMODIFIED'].set(current_timestamp)
                 
-            self.update_treeview_item(self.current_item['name'])
-            self.status_var.set(f"Saved {self.current_item['name']}")
+            self.update_treeview_item(self.current_item_data['name'])
+            self.dashboard_status_message_var.set(f"Saved {self.current_item_data['name']}")
             
-        except Exception as e:
-            messagebox.showerror("Error", f"Failed to save item: {e}")
+        except Exception as current_item_save_error:
+            messagebox.showerror("Error", f"Failed to save item: {current_item_save_error}")
             
     def select_all(self):
         """Select all items"""
-        for item_id in self.tree.get_children():
-            if item_id not in self.selected_items:
-                self.toggle_item_selection(item_id)
+        for treeview_item_id in self.dashboard_treeview.get_children():
+            if treeview_item_id not in self.selected_dashboard_item_ids:
+                self.toggle_item_selection(treeview_item_id)
                 
     def clear_selection(self):
         """Clear all selections"""
-        for item_id in list(self.selected_items):
-            self.toggle_item_selection(item_id)
+        for treeview_item_id in list(self.selected_dashboard_item_ids):
+            self.toggle_item_selection(treeview_item_id)
             
+    #endregion
+
+    #region REMOVE
     def remove_selected_item(self):
         """Remove selected items' .md files and remove from dashboard"""
-        selected = self.tree.selection()
-        if not selected:
+        selected_treeview_item_ids = self.dashboard_treeview.selection()
+        if not selected_treeview_item_ids:
             messagebox.showwarning("Warning", "No items selected for removal")
             return
         
         # Collect item information for all selected items
         items_to_remove = []
-        for item_id in selected:
-            item_values = self.tree.item(item_id)["values"]
-            item_name = item_values[1]
+        for treeview_item_id in selected_treeview_item_ids:
+            treeview_row_values = self.dashboard_treeview.item(treeview_item_id)["values"]
+            dashboard_item_name = treeview_row_values[1]
             
             # Find the item data
-            item_data = next((item for item in self.items_data if item['name'] == item_name), None)
-            if item_data:
+            dashboard_item_data = next((dashboard_item_data_candidate for dashboard_item_data_candidate in self.dashboard_items_data if dashboard_item_data_candidate['name'] == dashboard_item_name), None)
+            if dashboard_item_data:
                 items_to_remove.append({
-                    'id': item_id,
-                    'name': item_name,
-                    'data': item_data
+                    'id': treeview_item_id,
+                    'name': dashboard_item_name,
+                    'data': dashboard_item_data
                 })
         
         if not items_to_remove:
@@ -1388,191 +1438,199 @@ class ProjectStatusDashboard(tk.Tk):
         
         # Create confirmation message listing all items
         if len(items_to_remove) == 1:
-            item = items_to_remove[0]
-            confirmation_msg = (
-                f"Are you sure you want to remove '{item['name']}'?\n\n"
-                f"This will permanently delete the .md file:\n{item['data']['file_path']}\n\n"
+            removal_item_info = items_to_remove[0]
+            removal_confirmation_message = (
+                f"Are you sure you want to remove '{removal_item_info['name']}'?\n\n"
+                f"This will permanently delete the .md file:\n{removal_item_info['data']['file_path']}\n\n"
                 f"This action cannot be undone."
             )
         else:
-            item_list = "\n".join([f"* {item['name']} ({item['data']['file_path']})" for item in items_to_remove])
-            confirmation_msg = (
+            removal_item_list_text = "\n".join([f"* {removal_item_info['name']} ({removal_item_info['data']['file_path']})" for removal_item_info in items_to_remove])
+            removal_confirmation_message = (
                 f"Are you sure you want to remove {len(items_to_remove)} items?\n\n"
-                f"Items to be deleted:\n{item_list}\n\n"
+                f"Items to be deleted:\n{removal_item_list_text}\n\n"
                 f"This will permanently delete all .md files.\n"
                 f"This action cannot be undone."
             )
         
         # Single confirmation dialog for all items
-        result = messagebox.askyesno(
+        removal_confirmation_result = messagebox.askyesno(
             "Confirm Removal",
-            confirmation_msg,
+            removal_confirmation_message,
             icon="warning"
         )
         
-        if not result:
+        if not removal_confirmation_result:
             return
         
         # Remove all selected items
-        removed_count = 0
-        removed_names = []
+        removed_item_count = 0
+        removed_item_names = []
         
         try:
-            for item in items_to_remove:
+            for removal_item_info in items_to_remove:
                 try:
                     # Delete the .md file
-                    if os.path.exists(item['data']['file_path']):
-                        os.remove(item['data']['file_path'])
-                        print(f"DEBUG: Deleted file {item['data']['file_path']}")
+                    if os.path.exists(removal_item_info['data']['file_path']):
+                        os.remove(removal_item_info['data']['file_path'])
+                        print(f"DEBUG: Deleted file {removal_item_info['data']['file_path']}")
                     
                     # Remove from items_data
-                    self.items_data = [i for i in self.items_data if i['name'] != item['name']]
+                    self.dashboard_items_data = [retained_dashboard_item_data for retained_dashboard_item_data in self.dashboard_items_data if retained_dashboard_item_data['name'] != removal_item_info['name']]
                     
                     # Remove from treeview
-                    self.tree.delete(item['id'])
+                    self.dashboard_treeview.delete(removal_item_info['id'])
                     
                     # Clear current item if it was one of the deleted ones
-                    if self.current_item and self.current_item['name'] == item['name']:
-                        self.current_item = None
-                        self.current_item_var.set("No item selected")
-                        self.content_text.delete("1.0", tk.END)
-                        for field in self.property_fields[:4]:
-                            if field in self.property_vars:
-                                self.property_vars[field].set("")
+                    if self.current_item_data and self.current_item_data['name'] == removal_item_info['name']:
+                        self.current_item_data = None
+                        self.current_item_label_var.set("No item selected")
+                        self.item_content_text_widget.delete("1.0", tk.END)
+                        for property_field_key in self.dashboard_property_fields[:4]:
+                            if property_field_key in self.quick_property_vars:
+                                self.quick_property_vars[property_field_key].set("")
                     
-                    removed_count += 1
-                    removed_names.append(item['name'])
-                    print(f"DEBUG: Successfully removed item {item['name']}")
+                    removed_item_count += 1
+                    removed_item_names.append(removal_item_info['name'])
+                    print(f"DEBUG: Successfully removed item {removal_item_info['name']}")
                     
-                except Exception as e:
-                    print(f"ERROR: Failed to remove {item['name']}: {e}")
-                    messagebox.showerror("Error", f"Failed to remove {item['name']}: {str(e)}")
+                except Exception as item_removal_error:
+                    print(f"ERROR: Failed to remove {removal_item_info['name']}: {item_removal_error}")
+                    messagebox.showerror("Error", f"Failed to remove {removal_item_info['name']}: {str(item_removal_error)}")
             
             # Update status
-            if removed_count == 1:
-                self.status_var.set(f"Removed item: {removed_names[0]}")
+            if removed_item_count == 1:
+                self.dashboard_status_message_var.set(f"Removed item: {removed_item_names[0]}")
             else:
-                self.status_var.set(f"Removed {removed_count} items: {', '.join(removed_names)}")
+                self.dashboard_status_message_var.set(f"Removed {removed_item_count} items: {', '.join(removed_item_names)}")
                 
-        except Exception as e:
-            print(f"ERROR: Exception during bulk removal: {e}")
-            messagebox.showerror("Error", f"Failed to remove items: {str(e)}")
+        except Exception as bulk_item_removal_error:
+            print(f"ERROR: Exception during bulk removal: {bulk_item_removal_error}")
+            messagebox.showerror("Error", f"Failed to remove items: {str(bulk_item_removal_error)}")
             
+    #endregion
+
+    #region UPDATE
     def batch_update_dialog(self):
         """Open dialog for batch updating selected items"""
-        if not self.selected_items:
+        if not self.selected_dashboard_item_ids:
             messagebox.showwarning("Warning", "No items selected for batch update")
             return
             
         # Create batch update dialog
-        dialog = tk.Toplevel(self)
-        dialog.title("Batch Update")
-        dialog.geometry("400x300")
-        dialog.configure(bg="black")
+        batch_update_dialog_widget = tk.Toplevel(self)
+        batch_update_dialog_widget.title("Batch Update")
+        batch_update_dialog_widget.geometry("400x300")
+        batch_update_dialog_widget.configure(bg="black")
         
         # Apply dark theme to dialog
-        dialog_style = ttk.Style()
-        dialog_style.configure("Dialog.TLabel", background="black", foreground="white")
-        dialog_style.configure("Dialog.TFrame", background="black")
+        batch_update_dialog_style = ttk.Style()
+        batch_update_dialog_style.configure("Dialog.TLabel", background="black", foreground="white")
+        batch_update_dialog_style.configure("Dialog.TFrame", background="black")
         
-        ttk.Label(dialog, text=f"Update {len(self.selected_items)} selected items:", 
+        ttk.Label(batch_update_dialog_widget, text=f"Update {len(self.selected_dashboard_item_ids)} selected items:", 
                  style="Dialog.TLabel").pack(pady=10)
         
         # Fields to update
-        update_vars = {}
-        for field in self.property_fields:
-            frame = ttk.Frame(dialog, style="Dialog.TFrame")
-            frame.pack(fill=tk.X, padx=20, pady=2)
+        batch_update_field_vars = {}
+        for property_field_key in self.dashboard_property_fields:
+            batch_update_field_frame = ttk.Frame(batch_update_dialog_widget, style="Dialog.TFrame")
+            batch_update_field_frame.pack(fill=tk.X, padx=20, pady=2)
             
-            var = tk.StringVar()
-            check_var = tk.BooleanVar()
+            batch_update_value_var = tk.StringVar()
+            batch_update_enabled_var = tk.BooleanVar()
             
-            ttk.Checkbutton(frame, text=field, variable=check_var, 
+            ttk.Checkbutton(batch_update_field_frame, text=property_field_key, variable=batch_update_enabled_var, 
                            style="Dialog.TCheckbutton").pack(side=tk.LEFT)
-            ttk.Entry(frame, textvariable=var, width=20).pack(side=tk.RIGHT)
+            ttk.Entry(batch_update_field_frame, textvariable=batch_update_value_var, width=20).pack(side=tk.RIGHT)
             
-            update_vars[field] = (check_var, var)
+            batch_update_field_vars[property_field_key] = (batch_update_enabled_var, batch_update_value_var)
             
         # Buttons
-        button_frame = ttk.Frame(dialog, style="Dialog.TFrame")
-        button_frame.pack(pady=20)
+        batch_update_button_frame = ttk.Frame(batch_update_dialog_widget, style="Dialog.TFrame")
+        batch_update_button_frame.pack(pady=20)
         
         def apply_batch_update():
-            self.apply_batch_update(update_vars)
-            dialog.destroy()
+            self.apply_batch_update(batch_update_field_vars)
+            batch_update_dialog_widget.destroy()
             
-        ttk.Button(button_frame, text="Apply", command=apply_batch_update).pack(side=tk.LEFT, padx=5)
-        ttk.Button(button_frame, text="Cancel", command=dialog.destroy).pack(side=tk.LEFT, padx=5)
+        ttk.Button(batch_update_button_frame, text="Apply", command=apply_batch_update).pack(side=tk.LEFT, padx=5)
+        ttk.Button(batch_update_button_frame, text="Cancel", command=batch_update_dialog_widget.destroy).pack(side=tk.LEFT, padx=5)
         
-    def apply_batch_update(self, update_vars):
+    def apply_batch_update(self, batch_update_field_vars):
         """Apply batch updates to selected items"""
-        updated_count = 0
+        updated_item_count = 0
         
-        for item_id in self.selected_items:
-            item_values = self.tree.item(item_id)["values"]
-            item_name = item_values[1]
+        for treeview_item_id in self.selected_dashboard_item_ids:
+            treeview_row_values = self.dashboard_treeview.item(treeview_item_id)["values"]
+            dashboard_item_name = treeview_row_values[1]
             
             # Find the item data
-            item_data = next((item for item in self.items_data if item['name'] == item_name), None)
-            if not item_data:
+            dashboard_item_data = next((dashboard_item_data_candidate for dashboard_item_data_candidate in self.dashboard_items_data if dashboard_item_data_candidate['name'] == dashboard_item_name), None)
+            if not dashboard_item_data:
                 continue
                 
             # Apply updates
-            for field, (check_var, value_var) in update_vars.items():
-                if check_var.get():  # Field is selected for update
-                    new_value = value_var.get()
-                    item_data['property'][field] = new_value
+            for property_field_key, (batch_update_enabled_var, batch_update_value_var) in batch_update_field_vars.items():
+                if batch_update_enabled_var.get():  # Field is selected for update
+                    new_property_value = batch_update_value_var.get()
+                    dashboard_item_data['property'][property_field_key] = new_property_value
                     
             # Save the item
             try:
-                self.save_item_to_disk(item_data)
-                updated_count += 1
-            except Exception as e:
-                print(f"Error updating {item_name}: {e}")
+                self.save_item_to_disk(dashboard_item_data)
+                updated_item_count += 1
+            except Exception as batch_update_error:
+                print(f"Error updating {dashboard_item_name}: {batch_update_error}")
                 
         # Refresh the display
         self.refresh_treeview()
-        self.status_var.set(f"Updated {updated_count} items")
+        self.dashboard_status_message_var.set(f"Updated {updated_item_count} items")
         
-    def save_item_to_disk(self, item_data):
+    def save_item_to_disk(self, dashboard_item_data):
         """Save an item's data to its .md file"""
-        print(f"DEBUG: save_item_to_disk called for item: {item_data.get('name', 'UNKNOWN')}")
-        print(f"DEBUG: item_data keys: {list(item_data.keys())}")
+        print(f"DEBUG: save_item_to_disk called for item: {dashboard_item_data.get('name', 'UNKNOWN')}")
+        print(f"DEBUG: item_data keys: {list(dashboard_item_data.keys())}")
         
-        content_lines = []
+        output_markdown_content_lines = []
         
         # Add property
-        for field in self.property_fields:
-            if field in item_data['property'] and item_data['property'][field]:
-                content_lines.append(f"{field}::{item_data['property'][field]}")
-                print(f"DEBUG: Added property {field}::{item_data['property'][field]}")
+        for property_field_key in self.dashboard_property_fields:
+            if property_field_key in dashboard_item_data['property'] and dashboard_item_data['property'][property_field_key]:
+                output_markdown_content_lines.append(f"{property_field_key}::{dashboard_item_data['property'][property_field_key]}")
+                print(f"DEBUG: Added property {property_field_key}::{dashboard_item_data['property'][property_field_key]}")
                 
         # Add blank line and main content
-        if content_lines:
-            content_lines.append("")
+        if output_markdown_content_lines:
+            output_markdown_content_lines.append("")
             
         # Extract main content (non-property part)
-        if 'content' in item_data and item_data['content']:
-            content_lines.append(item_data['content'])
+        if 'content' in dashboard_item_data and dashboard_item_data['content']:
+            output_markdown_content_lines.append(dashboard_item_data['content'])
             
         # Write to file
-        with open(item_data['file_path'], 'w', encoding='utf-8') as f:
-            f.write('\n'.join(content_lines))
+        with open(dashboard_item_data['file_path'], 'w', encoding='utf-8') as markdown_file_handle:
+            markdown_file_handle.write('\n'.join(output_markdown_content_lines))
             
         # Update modification time
-        current_time = datetime.now().strftime("%Y%m%d%H%M%S")
-        item_data['property']['DATEMODIFIED'] = current_time
+        current_timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+        dashboard_item_data['property']['DATEMODIFIED'] = current_timestamp
         
     def refresh_data(self):
         """Refresh data from disk"""
-        if self.project_folder:
+        if self.dashboard_project_folder_path:
             self.scan_project_items()
             self.refresh_treeview()
-            self.status_var.set(f"Refreshed {len(self.items_data)} items")
+            self.dashboard_status_message_var.set(f"Refreshed {len(self.dashboard_items_data)} items")
 
+    #endregion
+#endregion
+
+#region MAIN
 def main():
-    app = ProjectStatusDashboard()
-    app.mainloop()
+    project_status_dashboard_app = ProjectStatusDashboard()
+    project_status_dashboard_app.mainloop()
 
 if __name__ == "__main__":
     main()
+#endregion
